@@ -1,0 +1,9 @@
+{
+  "name": "@calendar/domain",
+  "version": "0.0.0",
+  "exports": "./src/index.ts",
+  "tasks": {
+    "test": "deno test --allow-read",
+    "check": "deno check src/index.ts src/index.test.ts"
+  }
+}

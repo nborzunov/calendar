@@ -1,0 +1,11 @@
+{
+  "name": "@calendar/api",
+  "version": "0.0.0",
+  "exports": "./src/server.ts",
+  "tasks": {
+    "dev": "deno run --watch --allow-net --allow-env --allow-read --allow-write src/server.ts",
+    "start": "deno run --allow-net --allow-env --allow-read --allow-write src/server.ts",
+    "test": "deno test --allow-net --allow-env --allow-read --allow-write",
+    "check": "deno check src/server.ts src/auth.test.ts src/lines.test.ts src/repeat.test.ts src/carry.test.ts"
+  }
+}

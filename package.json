@@ -1,28 +1,19 @@
 {
   "name": "calendar",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/web"
+  ],
   "scripts": {
-    "dev": "tsx src/index.ts",
-    "start": "node dist/index.js",
-    "build": "tsc -p tsconfig.build.json",
-    "test": "node --import tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "dev:api": "deno run --watch --allow-net --allow-env --allow-read --allow-write packages/api/src/server.ts",
+    "dev:web": "npm run dev --workspace=@calendar/web",
+    "build": "npm run build --workspace=@calendar/web",
+    "test": "deno task --cwd packages/domain test && deno task --cwd packages/api test",
+    "typecheck": "deno task --cwd packages/domain check && deno task --cwd packages/api check && npm run typecheck --workspace=@calendar/web"
   },
   "engines": {
     "node": ">=20"
-  },
-  "dependencies": {
-    "@electric-sql/pglite": "^0.5.8",
-    "@hono/node-server": "^2.1.1",
-    "@js-temporal/polyfill": "^0.5.1",
-    "hono": "^4.13.10",
-    "pg": "^8.23.0"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.3",
-    "@types/pg": "^8.23.1",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
   }
 }

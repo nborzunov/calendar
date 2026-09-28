@@ -1,8 +1,8 @@
-import { Hono } from 'hono';
-import { accountForToken, requestSignInCode, revokeToken, verifySignInCode } from './auth.js';
-import type { Clock } from './clock.js';
-import { migrate, type Db } from './db.js';
-import type { Mailer } from './mailer.js';
+import { Hono } from 'jsr:@hono/hono';
+import { accountForToken, requestSignInCode, revokeToken, verifySignInCode } from './auth.ts';
+import type { Clock } from './clock.ts';
+import { migrate, type Db } from './db.ts';
+import type { Mailer } from './mailer.ts';
 import {
   createLine,
   deleteLine,
@@ -15,7 +15,7 @@ import {
   reorderLines,
   runCarry,
   updateSettings,
-} from './planner.js';
+} from './planner.ts';
 
 export type App = Hono;
 

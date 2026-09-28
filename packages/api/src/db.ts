@@ -1,5 +1,5 @@
-import { PGlite } from '@electric-sql/pglite';
-import pg from 'pg';
+import { PGlite } from 'npm:@electric-sql/pglite';
+import pg from 'npm:pg';
 
 export type Sql = {
   query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;

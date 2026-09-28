@@ -1,0 +1,112 @@
+<script lang="ts">
+  import { COLORS, REPEATS } from "@calendar/domain";
+  import { untrack } from "svelte";
+  import type { Line } from "./api";
+
+  let {
+    line,
+    placement,
+    onSave,
+    onMove,
+    onDelete,
+    onClose,
+  }: {
+    line: Line;
+    placement: string;
+    onSave: (body: Record<string, unknown>) => void;
+    onMove: (to: string) => void;
+    onDelete: () => void;
+    onClose: () => void;
+  } = $props();
+
+  let title = $state(untrack(() => line.title));
+  let color = $state(untrack(() => line.color));
+  let repeat = $state(untrack(() => line.repeat));
+  let ask = $state(false);
+  let confirmDelete = $state(false);
+
+  const colorLabel: Record<string, string> = {
+    none: "None",
+    red: "Red",
+    yellow: "Yellow",
+    green: "Green",
+    blue: "Blue",
+  };
+  const repeatLabel: Record<string, string> = {
+    none: "None",
+    daily: "Daily",
+    weekdays: "Weekdays",
+    weekly: "Weekly",
+  };
+
+  function changed() {
+    const body: Record<string, unknown> = {};
+    if (title.trim() !== line.title) body.title = title;
+    if (color !== line.color) body.color = color;
+    if (placement !== "someday" && repeat !== line.repeat) body.repeat = repeat;
+    return body;
+  }
+
+  function save(scope: string | null) {
+    const body = changed();
+    if (Object.keys(body).length === 0) {
+      onClose();
+      return;
+    }
+    if (line.repeat !== "none" && !scope) {
+      ask = true;
+      return;
+    }
+    if (scope) body.scope = scope;
+    if (placement !== "someday") body.on = placement;
+    onSave(body);
+  }
+</script>
+
+<section class="editor panel">
+  <h1>Line</h1>
+  <div class="stack">
+    <input type="text" aria-label="Title" bind:value={title} />
+    <p class="field-label">Color</p>
+    <div class="palette" role="group" aria-label="Color">
+      {#each COLORS as value (value)}
+        <button
+          type="button"
+          class="color-dot"
+          data-color={value}
+          aria-label={colorLabel[value]}
+          aria-pressed={color === value}
+          onclick={() => { color = value; ask = false; }}
+        ></button>
+      {/each}
+    </div>
+    {#if placement !== "someday"}
+      <p class="field-label">Repeat</p>
+      <div class="choices">
+        {#each REPEATS as value (value)}
+          <button type="button" aria-pressed={repeat === value} onclick={() => { repeat = value; ask = false; }}>
+            {repeatLabel[value]}
+          </button>
+        {/each}
+      </div>
+      <div class="moves">
+        <button type="button" class="move" onclick={() => onMove("tomorrow")}>Tomorrow</button>
+        <button type="button" class="move" onclick={() => onMove("next-week")}>Next week</button>
+        <button type="button" class="move" onclick={() => onMove("someday")}>Someday</button>
+      </div>
+    {/if}
+    {#if ask}
+      <p>Save for this day, or for this day and the future.</p>
+      <div class="choices">
+        <button type="button" onclick={() => save("day")}>This day</button>
+        <button type="button" onclick={() => save("future")}>This day and the future</button>
+      </div>
+    {:else}
+      <button type="button" class="primary" onclick={() => save(null)}>Save</button>
+    {/if}
+    <button type="button" class="text-button" onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))}>
+      {confirmDelete ? "Delete this line" : "Delete"}
+    </button>
+    <button type="button" class="text-button" onclick={onClose}>Back</button>
+  </div>
+</section>

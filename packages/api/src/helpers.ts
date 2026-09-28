@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createApp, type App } from '../src/app.js';
-import { manualClock } from '../src/clock.js';
-import { openMemoryDb, type Db } from '../src/db.js';
-import { memoryMailer, type MemoryMailer } from '../src/mailer.js';
+import { createApp, type App } from './app.ts';
+import { manualClock } from './clock.ts';
+import { openMemoryDb, type Db } from './db.ts';
+import { memoryMailer, type MemoryMailer } from './mailer.ts';
 
 export const MONDAY_NOON = new Date('2026-09-28T10:00:00.000Z');
 

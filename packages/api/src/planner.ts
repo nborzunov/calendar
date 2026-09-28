@@ -1,59 +1,42 @@
-import type { Db, Sql } from './db.js';
-import { addDays, berlinDate, isIsoDate, mondayOf, monthOf, weekday } from './dates.js';
-
-const COLORS = ['none', 'red', 'yellow', 'green', 'blue'] as const;
-const REPEATS = ['none', 'daily', 'weekdays', 'weekly'] as const;
-type Color = (typeof COLORS)[number];
-type Repeat = (typeof REPEATS)[number];
-type SeriesRepeat = Exclude<Repeat, 'none'>;
-
-export type ViewLine = {
-  id: string;
-  title: string;
-  color: string;
-  done: boolean;
-  repeat: 'none' | 'daily' | 'weekdays' | 'weekly';
-};
-
-type StoredLine = {
-  id: string;
-  title: string;
-  color: string;
-  done: boolean;
-  placement_date: string | null;
-  someday: boolean;
-  repeat: string | null;
-  repeat_end: string | null;
-  rank: number;
-  done_rank: number | null;
-};
-
-type OverrideRow = {
-  line_id: string;
-  on_date: string;
-  done: boolean | null;
-  title: string | null;
-  color: string | null;
-  skipped: boolean;
-  rank: number | null;
-};
+import type { Db, Sql } from './db.ts';
+import {
+  addDays,
+  allocateRank,
+  berlinDate,
+  carryCandidates,
+  cleanTitle,
+  isCarry,
+  isColor,
+  isIsoDate,
+  isRepeat,
+  lineOnDate,
+  mondayOf,
+  monthOf,
+  projectDate,
+  projectSomeday,
+  type Carry,
+  type Color,
+  type Occurrence,
+  type OverrideRow,
+  type Repeat,
+  type SeriesRepeat,
+  type StoredLine,
+  type ViewLine,
+} from '@calendar/domain';
 
 type Place = { someday: true } | { date: string };
 
-type Occurrence = {
-  title: string;
-  color: string;
-  done: boolean;
-  repeat: ViewLine['repeat'];
-  sort: number;
-};
-
-export type WeekView = {
+type WeekView = {
   today: string;
   start: string;
   days: { date: string; lines: ViewLine[] }[];
   someday: ViewLine[];
 };
+
+function samePlace(line: StoredLine, place: Place): boolean {
+  if ('someday' in place) return line.someday;
+  return !line.someday && line.placement_date === place.date;
+}
 
 function normalizeLine(row: StoredLine): StoredLine {
   return {
@@ -105,114 +88,6 @@ async function loadOverrides(sql: Sql, accountId: string): Promise<OverrideRow[]
 
 async function lockAccount(sql: Sql, accountId: string): Promise<void> {
   await sql.query(`select id from accounts where id = $1 for update`, [accountId]);
-}
-
-export function cleanTitle(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const title = value.trim();
-  return title.length > 0 ? title : null;
-}
-
-function isColor(value: unknown): value is Color {
-  return typeof value === 'string' && (COLORS as readonly string[]).includes(value);
-}
-
-function orderGroups(items: { view: ViewLine; sort: number }[]): ViewLine[] {
-  const bySort = (left: { view: ViewLine; sort: number }, right: { view: ViewLine; sort: number }) =>
-    left.sort - right.sort || left.view.id.localeCompare(right.view.id);
-  return [
-    ...items.filter((item) => !item.view.done).sort(bySort),
-    ...items.filter((item) => item.view.done).sort(bySort),
-  ].map((item) => item.view);
-}
-
-function isRepeat(value: unknown): value is Repeat {
-  return typeof value === 'string' && (REPEATS as readonly string[]).includes(value);
-}
-
-function viewRepeat(repeat: string | null): ViewLine['repeat'] {
-  if (repeat === 'daily' || repeat === 'weekdays' || repeat === 'weekly') return repeat;
-  return 'none';
-}
-
-function seriesHits(line: StoredLine, date: string): boolean {
-  if (!line.placement_date || !line.repeat) return false;
-  if (date < line.placement_date) return false;
-  if (line.repeat_end && date > line.repeat_end) return false;
-  if (line.repeat === 'daily') return true;
-  if (line.repeat === 'weekdays') {
-    const day = weekday(date);
-    return day >= 1 && day <= 5;
-  }
-  if (line.repeat === 'weekly') return weekday(date) === weekday(line.placement_date);
-  return false;
-}
-
-function findOverride(overrides: OverrideRow[], lineId: string, date: string): OverrideRow | undefined {
-  return overrides.find((row) => row.line_id === lineId && row.on_date === date);
-}
-
-function occurrenceOn(line: StoredLine, date: string, override: OverrideRow | undefined): Occurrence | null {
-  if (!seriesHits(line, date) || override?.skipped) return null;
-  return {
-    title: override?.title ?? line.title,
-    color: override?.color ?? line.color,
-    done: override?.done ?? false,
-    repeat: viewRepeat(line.repeat),
-    sort: override?.rank ?? line.rank,
-  };
-}
-
-function oneOffItem(line: StoredLine): { view: ViewLine; sort: number } {
-  return {
-    view: { id: line.id, title: line.title, color: line.color, done: line.done, repeat: 'none' },
-    sort: line.done ? (line.done_rank ?? line.rank) : line.rank,
-  };
-}
-
-function placedLines(lines: StoredLine[], overrides: OverrideRow[], place: Place): { view: ViewLine; sort: number }[] {
-  if ('someday' in place) return lines.filter((line) => line.someday).map(oneOffItem);
-  const items: { view: ViewLine; sort: number }[] = [];
-  for (const line of lines) {
-    if (line.someday) continue;
-    if (line.repeat == null) {
-      if (line.placement_date === place.date) items.push(oneOffItem(line));
-      continue;
-    }
-    const occurrence = occurrenceOn(line, place.date, findOverride(overrides, line.id, place.date));
-    if (!occurrence) continue;
-    items.push({
-      view: {
-        id: line.id,
-        title: occurrence.title,
-        color: occurrence.color,
-        done: occurrence.done,
-        repeat: occurrence.repeat,
-      },
-      sort: occurrence.sort,
-    });
-  }
-  return items;
-}
-
-export function projectDate(date: string, lines: StoredLine[], overrides: OverrideRow[] = []): ViewLine[] {
-  return orderGroups(placedLines(lines, overrides, { date }));
-}
-
-export function projectSomeday(lines: StoredLine[], overrides: OverrideRow[] = []): ViewLine[] {
-  return orderGroups(placedLines(lines, overrides, { someday: true }));
-}
-
-function allocateRank(lines: StoredLine[], overrides: OverrideRow[]): number {
-  let max = 0;
-  for (const line of lines) max = Math.max(max, line.rank, line.done_rank ?? 0);
-  for (const override of overrides) if (override.rank != null) max = Math.max(max, override.rank);
-  return max + 1;
-}
-
-function samePlace(line: StoredLine, place: Place): boolean {
-  if ('someday' in place) return line.someday;
-  return !line.someday && line.placement_date === place.date;
 }
 
 export async function readDay(
@@ -320,7 +195,8 @@ export async function reorderLines(
     await lockAccount(sql, accountId);
     const lines = await loadLines(sql, accountId);
     const overrides = await loadOverrides(sql, accountId);
-    const open = orderGroups(placedLines(lines, overrides, place).filter((item) => !item.view.done));
+    const projected = "someday" in place ? projectSomeday(lines, overrides) : projectDate(place.date, lines, overrides);
+    const open = projected.filter((line) => !line.done);
     const openIds = open.map((line) => line.id);
     const same =
       ids.length === openIds.length && new Set(ids).size === ids.length && ids.every((id) => openIds.includes(id));
@@ -377,7 +253,7 @@ export async function deleteLine(
     if (!on) return { error: 'needs-on' };
     if (!isIsoDate(on)) return { error: 'invalid-date' };
     const overrides = await loadOverrides(sql, accountId);
-    if (!occurrenceOn(line, on, findOverride(overrides, line.id, on))) return { error: 'not-found' };
+    if (!lineOnDate(line, on, overrides)) return { error: 'not-found' };
     await writeOverride(sql, line.id, on, { skipped: true });
     return { ok: true as const };
   });
@@ -415,9 +291,6 @@ export async function readWeek(db: Db, accountId: string, requested: string | nu
   return { today, start, days, someday: projectSomeday(lines, overrides) };
 }
 
-const CARRIES = ['leave', 'next-day', 'someday'] as const;
-type Carry = (typeof CARRIES)[number];
-
 export async function readSettings(db: Db, accountId: string): Promise<{ carry: Carry }> {
   const result = await db.query<{ carry: string }>(`select carry from accounts where id = $1`, [accountId]);
   const carry = result.rows[0]?.carry;
@@ -429,9 +302,9 @@ export async function updateSettings(
   accountId: string,
   carry: unknown,
 ): Promise<{ ok: true; carry: Carry } | { error: 'invalid-carry' }> {
-  if (typeof carry !== 'string' || !(CARRIES as readonly string[]).includes(carry)) return { error: 'invalid-carry' };
+  if (!isCarry(carry)) return { error: 'invalid-carry' };
   await db.query(`update accounts set carry = $1 where id = $2`, [carry, accountId]);
-  return { ok: true, carry: carry as Carry };
+  return { ok: true, carry };
 }
 
 export async function runCarry(db: Db, accountId: string, now: Date): Promise<void> {
@@ -444,9 +317,7 @@ export async function runCarry(db: Db, accountId: string, now: Date): Promise<vo
     if (mode !== 'next-day' && mode !== 'someday') return;
     const lines = await loadLines(sql, accountId);
     const overrides = await loadOverrides(sql, accountId);
-    const moving = orderGroups(placedLines(lines, overrides, { date: yesterday })).filter(
-      (line) => !line.done && line.repeat === 'none',
-    );
+    const moving = carryCandidates(lines, overrides, yesterday);
     const place: Place = mode === 'next-day' ? { date: today } : { someday: true };
     let rank = allocateRank(lines, overrides);
     for (const view of moving) {
@@ -560,7 +431,7 @@ async function patchSeries(
   overrides: OverrideRow[],
   parsed: ParsedPatch,
 ): Promise<{ ok: true } | { error: PatchError }> {
-  const occurrence = parsed.on ? occurrenceOn(line, parsed.on, findOverride(overrides, line.id, parsed.on)) : null;
+  const occurrence = parsed.on ? lineOnDate(line, parsed.on, overrides) : null;
   const currentTitle = occurrence?.title ?? line.title;
   const currentColor = occurrence?.color ?? line.color;
   const currentDone = occurrence?.done ?? false;
@@ -706,7 +577,7 @@ async function moveOccurrence(
 ): Promise<{ ok: true } | { error: 'not-found' | 'needs-on' | 'invalid-date' | 'needs-date' }> {
   if (typeof on !== 'string') return { error: 'needs-on' };
   if (!isIsoDate(on)) return { error: 'invalid-date' };
-  const occurrence = occurrenceOn(line, on, findOverride(overrides, line.id, on));
+  const occurrence = lineOnDate(line, on, overrides);
   if (!occurrence) return { error: 'not-found' };
   const place = destinationForDate(on, destination);
   if ('date' in place && place.date === on) return { ok: true };

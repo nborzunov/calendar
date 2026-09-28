@@ -1,0 +1,70 @@
+import type { Repeat } from "@calendar/domain";
+
+export type Line = {
+  id: string;
+  title: string;
+  color: string;
+  done: boolean;
+  repeat: Repeat;
+};
+
+export type Week = {
+  today: string;
+  start: string;
+  days: { date: string; lines: Line[] }[];
+  someday: Line[];
+};
+
+export type Day = {
+  date: string;
+  today: string;
+  lines: Line[];
+};
+
+export type Month = {
+  year: number;
+  month: number;
+  today: string;
+  days: { date: string; dots: string[] }[];
+};
+
+export class ApiError extends Error {
+  offline = false;
+  code?: string;
+  status?: number;
+}
+
+export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: options.method ?? (options.body === undefined ? "GET" : "POST"),
+      headers: options.body === undefined ? undefined : { "content-type": "application/json" },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      credentials: "same-origin",
+    });
+  } catch {
+    const error = new ApiError("offline");
+    error.offline = true;
+    throw error;
+  }
+  const raw = await response.text();
+  const body = raw ? JSON.parse(raw) : null;
+  if (!response.ok) {
+    const error = new ApiError(body?.error || "failed");
+    error.code = body?.error;
+    error.status = response.status;
+    throw error;
+  }
+  return body as T;
+}
+
+export function message(error: unknown): string {
+  if (error instanceof ApiError && error.offline) return "Not saved. You are offline.";
+  const code = error instanceof ApiError ? error.code : undefined;
+  if (code === "invalid-email") return "Enter a valid email address.";
+  if (code === "too-soon") return "Wait a minute before requesting another code.";
+  if (code === "invalid-code") return "That code didn't work.";
+  if (code === "empty-title") return "A line needs a title.";
+  return "Not saved.";
+}

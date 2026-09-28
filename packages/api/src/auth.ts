@@ -1,7 +1,7 @@
 import { createHmac, randomInt, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Clock } from './clock.js';
-import type { Db } from './db.js';
-import type { Mailer } from './mailer.js';
+import type { Clock } from './clock.ts';
+import type { Db } from './db.ts';
+import type { Mailer } from './mailer.ts';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const RESEND_AFTER_MS = 60 * 1000;

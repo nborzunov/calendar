@@ -1,7 +1,7 @@
-import type { Clock } from './clock.js';
-import { berlinDate } from './dates.js';
-import type { Db } from './db.js';
-import { runCarry } from './planner.js';
+import type { Clock } from './clock.ts';
+import { berlinDate } from '@calendar/domain';
+import type { Db } from './db.ts';
+import { runCarry } from './planner.ts';
 
 export async function carryNewBerlinDay(db: Db, clock: Clock): Promise<void> {
   const today = berlinDate(clock.now());

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { MONDAY_NOON, harness, request, signIn, type Harness } from './helpers.js';
+import { MONDAY_NOON, harness, request, signIn, type Harness } from './helpers.ts';
 
 let h: Harness;
 let ada: string;
