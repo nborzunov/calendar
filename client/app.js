@@ -140,8 +140,7 @@ function lineNode(line, placement, { large = false } = {}) {
   box.addEventListener('change', () => toggleDone(line, placement, box));
   const title = el('button', { type: 'button', class: `title ink-${line.color}` }, [text(line.title)]);
   if (large) title.style.fontSize = '16px';
-  if (!line.done) bindDrag(title, line, placement, row);
-  else title.addEventListener('click', () => openEditor(line, placement));
+  bindDrag(title, line, placement, row);
   row.append(box, title);
   return row;
 }
@@ -185,6 +184,7 @@ function bindDrag(title, line, placement, row) {
 async function dropLine(line, placement, target, y) {
   const dest = target.dataset.drop;
   if (dest === placement) {
+    if (line.done) return;
     const ids = orderAt(target, line.id, y);
     const current = [...target.querySelectorAll('.line[data-open="true"]')].map((row) => row.dataset.id);
     if (ids.join() === current.join()) return;
