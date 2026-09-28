@@ -1,0 +1,223 @@
+import { Hono } from 'hono';
+import { accountForToken, requestSignInCode, revokeToken, verifySignInCode } from './auth.js';
+import type { Clock } from './clock.js';
+import { migrate, type Db } from './db.js';
+import type { Mailer } from './mailer.js';
+import {
+  createLine,
+  deleteLine,
+  moveLine,
+  patchLine,
+  readDay,
+  readMonth,
+  readSettings,
+  readWeek,
+  reorderLines,
+  runCarry,
+  updateSettings,
+} from './planner.js';
+
+export type App = Hono;
+
+const SESSION_SECONDS = 30 * 24 * 60 * 60;
+
+export async function createApp(options: {
+  db: Db;
+  clock: Clock;
+  mailer: Mailer;
+  sessionSecret: string;
+  secureCookie?: boolean;
+}): Promise<App> {
+  await migrate(options.db);
+  const app = new Hono();
+
+  app.use('/api/*', async (c, next) => {
+    c.header('cache-control', 'no-store');
+    await next();
+  });
+
+  app.post('/api/sign-in/request', async (c) => {
+    const body = await readBody(c);
+    const result = await requestSignInCode(options.db, options.clock, options.mailer, options.sessionSecret, body?.email);
+    if ('error' in result) {
+      const status = result.error === 'invalid-email' ? 400 : result.error === 'too-soon' ? 429 : 502;
+      return c.json({ error: result.error }, status);
+    }
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/sign-in/verify', async (c) => {
+    const body = await readBody(c);
+    const result = await verifySignInCode(options.db, options.clock, options.sessionSecret, body?.email, body?.code);
+    if ('error' in result) return c.json({ error: result.error }, result.error === 'invalid-email' ? 400 : 401);
+    c.header('set-cookie', sessionCookie(result.token, options.secureCookie ?? false, SESSION_SECONDS));
+    return c.json({ email: result.email });
+  });
+
+  app.post('/api/sign-out', async (c) => {
+    const token = readCookie(c.req.header('cookie'), 'session');
+    await revokeToken(options.db, options.sessionSecret, token);
+    c.header('set-cookie', sessionCookie('', options.secureCookie ?? false, 0));
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/me', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    return c.json({ email: account.email });
+  });
+
+  app.get('/api/week', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const week = await readWeek(options.db, account.id, c.req.query('date') ?? null, options.clock.now());
+    if (!week) return c.json({ error: 'invalid-date' }, 400);
+    return c.json(week);
+  });
+
+  app.get('/api/day', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const date = c.req.query('date');
+    if (!date) return c.json({ error: 'invalid-date' }, 400);
+    const day = await readDay(options.db, account.id, date, options.clock.now());
+    if (!day) return c.json({ error: 'invalid-date' }, 400);
+    return c.json(day);
+  });
+
+  app.post('/api/days/:date/lines', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await createLine(options.db, account.id, { date: c.req.param('date') }, body?.title);
+    return lineResult(c, result, 201);
+  });
+
+  app.post('/api/someday/lines', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await createLine(options.db, account.id, { someday: true }, body?.title);
+    return lineResult(c, result, 201);
+  });
+
+  app.patch('/api/lines/:id', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await patchLine(options.db, account.id, c.req.param('id'), {
+      title: body?.title,
+      color: body?.color,
+      done: body?.done,
+      repeat: body?.repeat,
+      scope: body?.scope,
+      on: body?.on,
+    });
+    return lineResult(c, result, 200);
+  });
+
+  app.post('/api/lines/:id/move', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await moveLine(options.db, account.id, c.req.param('id'), body?.to, body?.on);
+    return lineResult(c, result, 200);
+  });
+
+  app.delete('/api/lines/:id', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const result = await deleteLine(options.db, account.id, c.req.param('id'), c.req.query('on') ?? null);
+    return lineResult(c, result, 200);
+  });
+
+  app.post('/api/days/:date/order', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await reorderLines(options.db, account.id, { date: c.req.param('date') }, body?.ids);
+    return lineResult(c, result, 200);
+  });
+
+  app.get('/api/month', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const date = c.req.query('date');
+    if (!date) return c.json({ error: 'invalid-date' }, 400);
+    const month = await readMonth(options.db, account.id, date, options.clock.now());
+    if (!month) return c.json({ error: 'invalid-date' }, 400);
+    return c.json(month);
+  });
+
+  app.get('/api/settings', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    return c.json(await readSettings(options.db, account.id));
+  });
+
+  app.patch('/api/settings', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await updateSettings(options.db, account.id, body?.carry);
+    return lineResult(c, result, 200);
+  });
+
+  app.post('/api/carry', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    await runCarry(options.db, account.id, options.clock.now());
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/someday/order', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await reorderLines(options.db, account.id, { someday: true }, body?.ids);
+    return lineResult(c, result, 200);
+  });
+
+  return app;
+}
+
+function lineResult(c: { json: (body: unknown, status?: number) => Response }, result: { error: string } | object, status: number) {
+  if ('error' in result) {
+    const code = result.error === 'not-found' ? 404 : 400;
+    return c.json({ error: result.error }, code);
+  }
+  return c.json(result, status);
+}
+
+async function currentAccount(
+  c: { req: { header(name: string): string | undefined } },
+  options: { db: Db; clock: Clock; sessionSecret: string },
+) {
+  const token = readCookie(c.req.header('cookie'), 'session');
+  return accountForToken(options.db, options.clock, options.sessionSecret, token);
+}
+
+async function readBody(c: { req: { json(): Promise<unknown> } }): Promise<Record<string, unknown> | null> {
+  try {
+    const body = await c.req.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+    return body as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export function readCookie(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    if (key === name) return rest.join('=');
+  }
+  return null;
+}
+
+function sessionCookie(token: string, secure: boolean, maxAge: number): string {
+  const parts = [`session=${token}`, 'HttpOnly', 'Path=/', 'SameSite=Lax', `Max-Age=${maxAge}`];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
+}
