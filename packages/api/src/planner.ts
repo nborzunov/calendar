@@ -334,14 +334,20 @@ export async function readMonth(
   accountId: string,
   requested: string,
   now: Date,
-): Promise<{ year: number; month: number; today: string; days: { date: string; dots: string[] }[] } | null> {
+): Promise<{ year: number; month: number; today: string; days: { date: string; dots: string[]; inMonth: boolean }[] } | null> {
   if (!isIsoDate(requested)) return null;
   const month = monthOf(requested);
   const lines = await loadLines(db, accountId);
   const overrides = await loadOverrides(db, accountId);
-  const days: { date: string; dots: string[] }[] = [];
-  for (let date = month.start; date <= month.end; date = addDays(date, 1)) {
-    days.push({ date, dots: projectDate(date, lines, overrides).map((line) => line.color) });
+  const gridStart = mondayOf(month.start);
+  const gridEnd = addDays(mondayOf(month.end), 6);
+  const days: { date: string; dots: string[]; inMonth: boolean }[] = [];
+  for (let date = gridStart; date <= gridEnd; date = addDays(date, 1)) {
+    days.push({
+      date,
+      dots: projectDate(date, lines, overrides).map((line) => line.color),
+      inMonth: date >= month.start && date <= month.end,
+    });
   }
   return { year: month.year, month: month.month, today: berlinDate(now), days };
 }
