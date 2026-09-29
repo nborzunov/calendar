@@ -1,7 +1,7 @@
 <script lang="ts">
   import { TRIGGERS, dndzone, type DndEvent } from "svelte-dnd-action";
   import type { Line } from "./api";
-  import { drag } from "./drag.svelte";
+  import { drag, unpackDrag } from "./drag.svelte";
 
   type DndItem = { id: string; line?: Line; isDndShadowItem?: boolean };
 
@@ -23,12 +23,9 @@
     items = [];
     drag.leaveDay(date);
     if (event.detail.info.trigger !== TRIGGERS.DROPPED_INTO_ZONE) return;
-    const draggedId = event.detail.info.id;
-    const splitAt = draggedId.indexOf(":");
-    const from = draggedId.slice(0, splitAt);
-    const lineId = draggedId.slice(splitAt + 1);
-    if (from === date) return;
-    drag.dropOnDay(lineId, from, date);
+    const dragged = unpackDrag(event.detail.info.id);
+    if (!dragged || dragged.from === date) return;
+    drag.drop(dragged.lineId, dragged.from, date);
   }
 </script>
 

@@ -6,6 +6,8 @@
   import DockSlot from "./lib/DockSlot.svelte";
   import Editor from "./lib/Editor.svelte";
   import LineList from "./lib/LineList.svelte";
+  import ListRail from "./lib/ListRail.svelte";
+  import Pager from "./lib/Pager.svelte";
   import { api, ApiError, message, type Day, type Line, type Month, type Week } from "./lib/api";
   import { drag } from "./lib/drag.svelte";
 
@@ -19,14 +21,20 @@
   let hash = $state(location.hash);
   let editor = $state<{ line: Line; placement: string } | null>(null);
   let week = $state<Week | null>(null);
+  let weekPrev = $state<Week | null>(null);
+  let weekNext = $state<Week | null>(null);
   let day = $state<Day | null>(null);
   let month = $state<Month | null>(null);
+  let monthPrev = $state<Month | null>(null);
+  let monthNext = $state<Month | null>(null);
+  let focusListId = $state<string | null>(null);
   let carry = $state("leave");
   let draftTitle = $state("");
   let adding = $state<Record<string, boolean>>({});
   let expanded = $state<Record<string, boolean>>({});
   let typing = $state(false);
   let weekScroll = $state<HTMLElement | null>(null);
+  let alignedWeek = "";
 
   const route = $derived.by(() => {
     const [screen = "week", arg = ""] = hash.replace(/^#\/?/, "").split("/");
@@ -39,6 +47,26 @@
 
   function dayName(iso: string) {
     return WEEKDAYS[weekday(iso) - 1];
+  }
+
+  function listPlacement(listId: string) {
+    return `list:${listId}`;
+  }
+
+  function onList(placement: string) {
+    return placement.startsWith("list:");
+  }
+
+  function apiDestination(to: string) {
+    return onList(to) ? to.slice(5) : to;
+  }
+
+  function dayChoices(anchor: string) {
+    const start = mondayOf(anchor);
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = addDays(start, index);
+      return { date, label: `${WEEKDAYS[index]} ${Number(date.slice(8))}` };
+    });
   }
 
   function monthLabel(iso: string) {
@@ -96,12 +124,30 @@
           return;
         }
         day = await api<Day>(`/api/day?date=${date}`);
+        week = await api<Week>(`/api/week?date=${date}`);
       } else if (route.screen === "month") {
         const anchor = route.arg ? `${route.arg}-01` : (await api<Week>("/api/week")).today;
-        month = await api<Month>(`/api/month?date=${anchor}`);
+        const key = anchor.slice(0, 7);
+        const [prev, current, next] = await Promise.all([
+          api<Month>(`/api/month?date=${shiftMonth(key, -1)}-01`),
+          api<Month>(`/api/month?date=${anchor}`),
+          api<Month>(`/api/month?date=${shiftMonth(key, 1)}-01`),
+        ]);
+        monthPrev = prev;
+        month = current;
+        monthNext = next;
       } else {
-        week = await api<Week>(route.arg ? `/api/week?date=${route.arg}` : "/api/week");
-        seedExpanded(week);
+        const anchor = route.arg || (await api<Week>("/api/week")).today;
+        const start = mondayOf(anchor);
+        const [prev, current, next] = await Promise.all([
+          api<Week>(`/api/week?date=${addDays(start, -7)}`),
+          api<Week>(`/api/week?date=${start}`),
+          api<Week>(`/api/week?date=${addDays(start, 7)}`),
+        ]);
+        weekPrev = prev;
+        week = current;
+        weekNext = next;
+        seedExpanded(current);
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -129,9 +175,18 @@
   });
 
   $effect(() => {
-    if (!week || !weekScroll || route.screen !== "week") return;
-    const today = weekScroll.querySelector<HTMLElement>(".day-col.is-today");
-    today?.scrollIntoView({ block: "nearest" });
+    if (!week || !weekScroll || route.screen !== "week") {
+      alignedWeek = "";
+      return;
+    }
+    // Saving a line replaces `week` without changing which week is open.
+    // Aligning again scrolls that day back to the top.
+    const token = week.start;
+    if (alignedWeek === token) return;
+    const today = weekScroll.querySelector<HTMLElement>(".h-page.is-current .day-col.is-today");
+    if (!today) return;
+    alignedWeek = token;
+    today.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
   async function refresh() {
@@ -158,12 +213,17 @@
     }
   }
 
+  function linesFor(placement: string): Line[] {
+    if (onList(placement)) {
+      const id = placement.slice(5);
+      return week?.lists.find((list) => list.id === id)?.lines ?? [];
+    }
+    const fromWeek = week?.days.find((column) => column.date === placement)?.lines;
+    return fromWeek ?? (day?.date === placement ? day.lines : []);
+  }
+
   function openIds(placement: string): string[] {
-    const fromWeek = placement === "someday"
-      ? week?.someday
-      : week?.days.find((column) => column.date === placement)?.lines;
-    const lines = fromWeek ?? (day?.date === placement ? day.lines : []);
-    return lines.filter((line) => !line.done).map((line) => line.id);
+    return linesFor(placement).filter((line) => !line.done).map((line) => line.id);
   }
 
   async function reorder(placement: string, ids: string[]) {
@@ -172,7 +232,7 @@
       return;
     }
     try {
-      const path = placement === "someday" ? "/api/someday/order" : `/api/days/${placement}/order`;
+      const path = onList(placement) ? `/api/lists/${placement.slice(5)}/order` : `/api/days/${placement}/order`;
       await api(path, { body: { ids } });
       errorText = "";
       await load();
@@ -183,18 +243,63 @@
   }
 
   async function moveBetween(lineId: string, from: string, to: string) {
-    const body: Record<string, string> = { to };
-    if (from !== "someday") body.on = from;
+    const body: Record<string, string> = { to: apiDestination(to) };
+    if (!onList(from)) body.on = from;
     try {
       await api(`/api/lines/${lineId}/move`, { body });
       errorText = "";
-      if (to !== "someday" && to !== "tomorrow" && to !== "next-week") {
-        expanded = { ...expanded, [to]: true };
-      }
+      if (onList(to)) focusListId = to.slice(5);
+      else if (to !== "tomorrow" && to !== "next-week") expanded = { ...expanded, [to]: true };
       await load();
     } catch (error) {
       await fail(error);
       await load();
+    }
+  }
+
+  async function createList(name: string) {
+    try {
+      const created = await api<{ list: { id: string } }>("/api/lists", { body: { name } });
+      focusListId = created.list.id;
+      errorText = "";
+      await load();
+      return true;
+    } catch (error) {
+      await fail(error);
+      return false;
+    }
+  }
+
+  async function renameList(listId: string, name: string) {
+    try {
+      await api(`/api/lists/${listId}`, { method: "PATCH", body: { name } });
+      errorText = "";
+      await load();
+      return true;
+    } catch (error) {
+      await fail(error);
+      return false;
+    }
+  }
+
+  async function archiveList(listId: string) {
+    try {
+      await api(`/api/lists/${listId}/archive`, { method: "POST" });
+      errorText = "";
+      await load();
+    } catch (error) {
+      await fail(error);
+    }
+  }
+
+  async function restoreList(listId: string) {
+    try {
+      await api(`/api/lists/${listId}/restore`, { method: "POST" });
+      focusListId = listId;
+      errorText = "";
+      await load();
+    } catch (error) {
+      await fail(error);
     }
   }
 
@@ -223,8 +328,9 @@
 
   async function moveEditor(to: string) {
     if (!editor) return;
-    const body: Record<string, string> = { to };
-    if (editor.placement !== "someday") body.on = editor.placement;
+    const body: Record<string, string> = { to: apiDestination(to) };
+    if (!onList(editor.placement)) body.on = editor.placement;
+    if (onList(to)) focusListId = to.slice(5);
     try {
       await api(`/api/lines/${editor.line.id}/move`, { body });
       editor = null;
@@ -236,7 +342,7 @@
 
   async function deleteEditor() {
     if (!editor) return;
-    const path = editor.line.repeat === "none" || editor.placement === "someday"
+    const path = editor.line.repeat === "none" || onList(editor.placement)
       ? `/api/lines/${editor.line.id}`
       : `/api/lines/${editor.line.id}?on=${editor.placement}`;
     try {
@@ -304,13 +410,37 @@
 
   function shiftWeek(delta: number) {
     if (!week) return;
-    go(`#/week/${addDays(week.start, delta * 7)}`);
+    const target = addDays(week.start, delta * 7);
+    if (delta === 1 && weekNext?.start === target) {
+      weekPrev = week;
+      week = weekNext;
+      weekNext = null;
+    } else if (delta === -1 && weekPrev?.start === target) {
+      weekNext = week;
+      week = weekPrev;
+      weekPrev = null;
+    }
+    go(`#/week/${target}`);
+  }
+
+  function monthKey(view: Month) {
+    return `${view.year}-${String(view.month).padStart(2, "0")}`;
   }
 
   function shiftMonthView(delta: number) {
     if (!month) return;
     const anchor = `${month.year}-${String(month.month).padStart(2, "0")}-01`;
-    go(`#/month/${shiftMonth(anchor, delta)}`);
+    const target = shiftMonth(anchor, delta);
+    if (delta === 1 && monthNext && monthKey(monthNext) === target) {
+      monthPrev = month;
+      month = monthNext;
+      monthNext = null;
+    } else if (delta === -1 && monthPrev && monthKey(monthPrev) === target) {
+      monthNext = month;
+      month = monthPrev;
+      monthPrev = null;
+    }
+    go(`#/month/${target}`);
   }
 
   function toggleDay(date: string) {
@@ -393,9 +523,16 @@
         </div>
         <div class="drag-days">
           {#each week.days as column (column.date)}
-            <DockSlot date={column.date} label={dayName(column.date).slice(0, 3).toUpperCase()} today={column.date === week.today} />
+            <DockSlot id={column.date} title={String(Number(column.date.slice(8)))} caption={dayName(column.date).slice(0, 3).toUpperCase()} today={column.date === week.today} />
           {/each}
         </div>
+        {#if week.lists.length > 0}
+          <div class="drag-lists">
+            {#each week.lists as list (list.id)}
+              <DockSlot id={listPlacement(list.id)} title={list.name} />
+            {/each}
+          </div>
+        {/if}
       </div>
     {:else if !editor}
       <nav class="nav">
@@ -411,6 +548,8 @@
       <Editor
         line={editor.line}
         placement={editor.placement}
+        days={week ? dayChoices(onList(editor.placement) ? week.start : editor.placement) : []}
+        lists={week?.lists ?? []}
         onSave={saveEditor}
         onMove={moveEditor}
         onDelete={deleteEditor}
@@ -455,34 +594,42 @@
           </div>
           <button type="button" class="step" aria-label="Next month" onclick={() => shiftMonthView(1)}>›</button>
         </div>
-        <div class="month">
-          {#each WEEKDAYS as name (name)}
-            <div class="month-name">{name.slice(0, 1)}</div>
+        <Pager token={`${month.year}-${month.month}`} label="Months" locked={drag.active} onStep={(delta) => shiftMonthView(delta)}>
+          {#each [monthPrev, month, monthNext] as view, index (`${view?.year ?? "x"}-${view?.month ?? index}-${index}`)}
+            <div class="h-page" class:is-current={index === 1}>
+              {#if view}
+                <div class="month">
+                  {#each WEEKDAYS as name (name)}
+                    <div class="month-name">{name.slice(0, 1)}</div>
+                  {/each}
+                  {#each monthGrid(view) as cell (`${index}-${cell.date}`)}
+                    <button
+                      type="button"
+                      class="cell"
+                      class:is-today={cell.date === view.today}
+                      class:is-outside={!cell.inMonth}
+                      onclick={() => go(`#/day/${cell.date}`)}
+                    >
+                      <strong>{Number(cell.date.slice(8))}</strong>
+                      <span class="dots">
+                        {#each cell.dots as color, dotIndex (`${cell.date}-${dotIndex}`)}
+                          <i class="dot dot-{color}"></i>
+                        {/each}
+                      </span>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
           {/each}
-          {#each monthGrid(month) as cell (cell.date)}
-            <button
-              type="button"
-              class="cell"
-              class:is-today={cell.date === month.today}
-              class:is-outside={!cell.inMonth}
-              onclick={() => go(`#/day/${cell.date}`)}
-            >
-              <strong>{Number(cell.date.slice(8))}</strong>
-              <span class="dots">
-                {#each cell.dots as color, index (`${cell.date}-${index}`)}
-                  <i class="dot dot-{color}"></i>
-                {/each}
-              </span>
-            </button>
-          {/each}
-        </div>
+        </Pager>
       </section>
     {:else if week}
       <section class="week-screen" bind:this={weekScroll}>
         <div class="top">
           <button type="button" class="step" aria-label="Previous week" onclick={() => shiftWeek(-1)}>‹</button>
           <div class="heading">
-            <h1>{Number(week.start.slice(8))}–{Number(addDays(week.start, 6).slice(8))}</h1>
+            <h1>{Number(week.start.slice(8))}-{Number(addDays(week.start, 6).slice(8))}</h1>
             <div class="month-line">
               <button
                 type="button"
@@ -494,62 +641,82 @@
           </div>
           <button type="button" class="step" aria-label="Next week" onclick={() => shiftWeek(1)}>›</button>
         </div>
-        <div class="week">
-          {#each week.days as column (column.date)}
-            {@const isOpen = !!expanded[column.date]}
-            {@const isEmpty = column.lines.length === 0 && !adding[column.date]}
-            <section
-              class="day-col"
-              class:is-today={column.date === week.today}
-              class:is-empty={isEmpty && isOpen}
-              class:is-collapsed={!isOpen}
-              class:is-hot={drag.hover === column.date}
-            >
-              <div class="day-head">
-                <a class="day-num" href={`#/day/${column.date}`} aria-label={`${dayName(column.date)} ${Number(column.date.slice(8))}`}>
-                  <strong>{Number(column.date.slice(8))}</strong>
-                </a>
-                <button
-                  type="button"
-                  class="day-toggle"
-                  aria-expanded={isOpen}
-                  aria-label={`${isOpen ? "Collapse" : "Expand"} ${dayName(column.date)}`}
-                  onclick={() => toggleDay(column.date)}
-                >
-                  <span>{dayName(column.date)}</span>
-                  {#if !isOpen}
-                    <DayDots lines={column.lines} />
+        {#snippet weekColumns(view: Week)}
+          <div class="week">
+            {#each view.days as column (column.date)}
+              {@const isOpen = !!expanded[column.date]}
+              {@const isEmpty = column.lines.length === 0 && !adding[column.date]}
+              <section
+                class="day-col"
+                class:is-today={column.date === view.today}
+                class:is-empty={isEmpty && isOpen}
+                class:is-collapsed={!isOpen}
+                class:is-hot={drag.hover === column.date}
+              >
+                <div class="day-head">
+                  <a class="day-num" href={`#/day/${column.date}`} aria-label={`${dayName(column.date)} ${Number(column.date.slice(8))}`}>
+                    <strong>{Number(column.date.slice(8))}</strong>
+                  </a>
+                  <button
+                    type="button"
+                    class="day-toggle"
+                    aria-expanded={isOpen}
+                    aria-label={`${isOpen ? "Collapse" : "Expand"} ${dayName(column.date)}`}
+                    onclick={() => toggleDay(column.date)}
+                  >
+                    <span>{dayName(column.date)}</span>
+                    {#if !isOpen}
+                      <DayDots lines={column.lines} />
+                    {/if}
+                  </button>
+                  <button
+                    type="button"
+                    class="add-toggle"
+                    aria-expanded={adding[column.date] ? "true" : "false"}
+                    aria-label={`Add a line on ${dayName(column.date)} ${Number(column.date.slice(8))}`}
+                    onclick={() => {
+                      if (!isOpen) expanded = { ...expanded, [column.date]: true };
+                      adding = { ...adding, [column.date]: !adding[column.date] };
+                    }}
+                  >+</button>
+                </div>
+                {#if isOpen}
+                  <LineList placement={column.date} lines={column.lines} onToggle={(item, done) => toggle(item, column.date, done)} onOpen={open} onReorder={reorder} onMove={moveBetween} />
+                  {#if adding[column.date]}
+                    <AddLine label={`New line on ${dayName(column.date)} ${Number(column.date.slice(8))}`} onAdd={(title) => addLine(`/api/days/${column.date}/lines`, title)} />
                   {/if}
-                </button>
-                <button
-                  type="button"
-                  class="add-toggle"
-                  aria-expanded={adding[column.date] ? "true" : "false"}
-                  aria-label={`Add a line on ${dayName(column.date)} ${Number(column.date.slice(8))}`}
-                  onclick={() => {
-                    if (!isOpen) expanded = { ...expanded, [column.date]: true };
-                    adding = { ...adding, [column.date]: !adding[column.date] };
-                  }}
-                >+</button>
-              </div>
-              {#if isOpen}
-                <LineList placement={column.date} lines={column.lines} onToggle={(item, done) => toggle(item, column.date, done)} onOpen={open} onReorder={reorder} onMove={moveBetween} />
-                {#if adding[column.date]}
-                  <AddLine label={`New line on ${dayName(column.date)} ${Number(column.date.slice(8))}`} onAdd={(title) => addLine(`/api/days/${column.date}/lines`, title)} />
+                {:else}
+                  <DayDrop date={column.date} />
                 {/if}
-              {:else}
-                <DayDrop date={column.date} />
+              </section>
+            {/each}
+          </div>
+        {/snippet}
+        <Pager token={week.start} label="Weeks" locked={drag.active} onStep={(delta) => shiftWeek(delta)}>
+          {#each [weekPrev, week, weekNext] as view, index (`${view?.start ?? "x"}-${index}`)}
+            <div class="h-page" class:is-current={index === 1}>
+              {#if view}
+                {@render weekColumns(view)}
               {/if}
-            </section>
+            </div>
           {/each}
-        </div>
-        <section class="someday">
-          <h2>Someday</h2>
-          <LineList placement="someday" lines={week.someday} onToggle={(item, done) => toggle(item, "someday", done)} onOpen={open} onReorder={reorder} onMove={moveBetween} />
-          <form class="add-line" onsubmit={(event) => { event.preventDefault(); addLine("/api/someday/lines", draftTitle); }}>
-            <input type="text" aria-label="Add a line" placeholder="Add a line" bind:value={draftTitle} />
-          </form>
-        </section>
+        </Pager>
+        <ListRail
+          lists={week.lists}
+          archived={week.archived}
+          locked={drag.active}
+          focusId={focusListId}
+          onToggle={toggle}
+          onOpen={open}
+          onReorder={reorder}
+          onMove={moveBetween}
+          onAdd={(listId, title) => addLine(`/api/lists/${listId}/lines`, title)}
+          onCreate={createList}
+          onRename={renameList}
+          onArchive={archiveList}
+          onRestore={restoreList}
+          onFocused={() => (focusListId = null)}
+        />
       </section>
     {/if}
   </div>

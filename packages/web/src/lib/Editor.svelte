@@ -6,6 +6,8 @@
   let {
     line,
     placement,
+    days,
+    lists,
     onSave,
     onMove,
     onDelete,
@@ -13,6 +15,8 @@
   }: {
     line: Line;
     placement: string;
+    days: { date: string; label: string }[];
+    lists: { id: string; name: string }[];
     onSave: (body: Record<string, unknown>) => void;
     onMove: (to: string) => void;
     onDelete: () => void;
@@ -39,11 +43,15 @@
     weekly: "Weekly",
   };
 
+  const onList = $derived(placement.startsWith("list:"));
+  const dayMoves = $derived(days.filter((day) => day.date !== placement));
+  const listMoves = $derived(lists.filter((list) => `list:${list.id}` !== placement));
+
   function changed() {
     const body: Record<string, unknown> = {};
     if (title.trim() !== line.title) body.title = title;
     if (color !== line.color) body.color = color;
-    if (placement !== "someday" && repeat !== line.repeat) body.repeat = repeat;
+    if (!onList && repeat !== line.repeat) body.repeat = repeat;
     return body;
   }
 
@@ -58,7 +66,7 @@
       return;
     }
     if (scope) body.scope = scope;
-    if (placement !== "someday") body.on = placement;
+    if (!onList) body.on = placement;
     onSave(body);
   }
 </script>
@@ -85,7 +93,7 @@
         ></button>
       {/each}
     </div>
-    {#if placement !== "someday"}
+    {#if !onList}
       <p class="field-label">Repeat</p>
       <div class="choices">
         {#each REPEATS as value (value)}
@@ -94,10 +102,25 @@
           </button>
         {/each}
       </div>
+    {/if}
+    {#if !onList || dayMoves.length > 0}
+      <p class="field-label">Move to a day</p>
       <div class="moves">
-        <button type="button" class="move" onclick={() => onMove("tomorrow")}>Tomorrow</button>
-        <button type="button" class="move" onclick={() => onMove("next-week")}>Next week</button>
-        <button type="button" class="move" onclick={() => onMove("someday")}>Someday</button>
+        {#if !onList}
+          <button type="button" class="move" onclick={() => onMove("tomorrow")}>Tomorrow</button>
+          <button type="button" class="move" onclick={() => onMove("next-week")}>Next week</button>
+        {/if}
+        {#each dayMoves as day (day.date)}
+          <button type="button" class="move" onclick={() => onMove(day.date)}>{day.label}</button>
+        {/each}
+      </div>
+    {/if}
+    {#if listMoves.length > 0}
+      <p class="field-label">Move to a list</p>
+      <div class="moves">
+        {#each listMoves as list (list.id)}
+          <button type="button" class="move" onclick={() => onMove(`list:${list.id}`)}>{list.name}</button>
+        {/each}
       </div>
     {/if}
     {#if ask}

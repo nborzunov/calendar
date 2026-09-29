@@ -8,11 +8,19 @@ export type Line = {
   repeat: Repeat;
 };
 
+export type TaskList = {
+  id: string;
+  name: string;
+  lines: Line[];
+};
+
 export type Week = {
   today: string;
   start: string;
   days: { date: string; lines: Line[] }[];
   someday: Line[];
+  lists: TaskList[];
+  archived: { id: string; name: string }[];
 };
 
 export type Day = {
@@ -66,5 +74,7 @@ export function message(error: unknown): string {
   if (code === "too-soon") return "Wait a minute before requesting another code.";
   if (code === "invalid-code") return "That code didn't work.";
   if (code === "empty-title") return "A line needs a title.";
+  if (code === "empty-name") return "A list needs a name.";
+  if (code === "invalid-name") return "Use a shorter name.";
   return "Not saved.";
 }

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { projectDate, projectSomeday, type StoredLine } from "./lines.ts";
+import { projectDate, projectList, projectSomeday, type StoredLine } from "./lines.ts";
 
 function line(patch: Partial<StoredLine> & Pick<StoredLine, "id" | "title">): StoredLine {
   return {
     color: "none",
     done: false,
     placement_date: "2026-09-28",
+    list_id: null,
     someday: false,
     repeat: null,
     repeat_end: null,
@@ -31,4 +32,14 @@ test("open lines come before done lines, and Someday is not a day", () => {
   ];
   assert.deepEqual(projectDate("2026-09-28", lines).map((item) => item.title), ["Open", "Done"]);
   assert.deepEqual(projectSomeday(lines).map((item) => item.title), ["Later"]);
+});
+
+test("a custom list keeps its lines off the calendar", () => {
+  const lines = [
+    line({ id: "milk", title: "Milk", someday: false, placement_date: null, list_id: "groceries", rank: 1 }),
+    line({ id: "today", title: "Today", someday: false, placement_date: "2026-09-28", list_id: null, rank: 2 }),
+  ];
+  assert.deepEqual(projectList("groceries", lines).map((item) => item.title), ["Milk"]);
+  assert.deepEqual(projectDate("2026-09-28", lines).map((item) => item.title), ["Today"]);
+  assert.deepEqual(projectSomeday(lines), []);
 });

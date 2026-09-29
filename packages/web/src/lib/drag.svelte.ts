@@ -44,7 +44,7 @@ class DragState {
     }, DOCK_LEAVE_MS);
   }
 
-  dropOnDay(lineId: string, from: string, to: string) {
+  drop(lineId: string, from: string, to: string) {
     this.#onDrop?.(lineId, from, to);
     this.end();
   }
@@ -56,3 +56,13 @@ class DragState {
 }
 
 export const drag = new DragState();
+
+export function packDrag(placement: string, lineId: string) {
+  return `${placement}|${lineId}`;
+}
+
+export function unpackDrag(value: string): { from: string; lineId: string } | null {
+  const splitAt = value.lastIndexOf("|");
+  if (splitAt <= 0) return null;
+  return { from: value.slice(0, splitAt), lineId: value.slice(splitAt + 1) };
+}

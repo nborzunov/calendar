@@ -22,6 +22,7 @@ export type StoredLine = {
   color: string;
   done: boolean;
   placement_date: string | null;
+  list_id: string | null;
   someday: boolean;
   repeat: string | null;
   repeat_end: string | null;
@@ -153,6 +154,10 @@ export function projectDate(date: string, lines: StoredLine[], overrides: Overri
 
 export function projectSomeday(lines: StoredLine[], overrides: OverrideRow[] = []): ViewLine[] {
   return orderGroups(placedLines(lines, overrides, { someday: true }));
+}
+
+export function projectList(listId: string, lines: StoredLine[]): ViewLine[] {
+  return orderGroups(lines.filter((line) => line.list_id === listId && !line.repeat && !line.placement_date).map(oneOffItem));
 }
 
 export function carryCandidates(lines: StoredLine[], overrides: OverrideRow[], yesterday: string): ViewLine[] {

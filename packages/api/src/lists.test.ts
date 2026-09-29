@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, test } from 'node:test';
+import { MONDAY_NOON, harness, request, signIn, type Harness } from './helpers.ts';
+
+let h: Harness;
+let ada: string;
+
+before(async () => {
+  h = await harness();
+  ada = await signIn(h.app, h.mail, 'ada@example.com');
+});
+
+beforeEach(async () => {
+  h.clock.set(MONDAY_NOON);
+  await h.db.query('delete from occurrence_overrides');
+  await h.db.query('delete from lines');
+  await h.db.query('delete from lists');
+});
+
+after(async () => {
+  await h.db.close();
+});
+
+function titles(lines: { title: string }[]): string[] {
+  return lines.map((line) => line.title);
+}
+
+async function week() {
+  return request(h.app, '/api/week', { cookie: ada });
+}
+
+test('a week starts with one Someday list', async () => {
+  const view = await week();
+  assert.equal(view.status, 200);
+  assert.deepEqual(
+    view.body.lists.map((list: { name: string }) => list.name),
+    ['Someday'],
+  );
+  assert.deepEqual(view.body.lists[0].lines, []);
+  assert.deepEqual(view.body.archived, []);
+  assert.deepEqual(view.body.someday, []);
+});
+
+test('lines stay on the list they were added to', async () => {
+  const created = await request(h.app, '/api/lists', { cookie: ada, body: { name: '  Groceries  ' } });
+  assert.equal(created.status, 201);
+  const groceries = created.body.list.id as string;
+  await request(h.app, `/api/lists/${groceries}/lines`, { cookie: ada, body: { title: 'Milk' } });
+  await request(h.app, '/api/someday/lines', { cookie: ada, body: { title: 'Learn to sail' } });
+  const view = await week();
+  const byName = Object.fromEntries(view.body.lists.map((list: { name: string; lines: { title: string }[] }) => [list.name, titles(list.lines)]));
+  assert.deepEqual(byName, { Someday: ['Learn to sail'], Groceries: ['Milk'] });
+  assert.deepEqual(titles(view.body.someday), ['Learn to sail']);
+  assert.deepEqual(
+    view.body.days.flatMap((day: { lines: { title: string }[] }) => titles(day.lines)),
+    [],
+  );
+});
+
+test('a line can move between lists or onto a weekday', async () => {
+  const groceries = (await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Groceries' } })).body.list.id as string;
+  const errands = (await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Errands' } })).body.list.id as string;
+  const milk = await request(h.app, `/api/lists/${groceries}/lines`, { cookie: ada, body: { title: 'Milk' } });
+  const stamps = await request(h.app, `/api/lists/${errands}/lines`, { cookie: ada, body: { title: 'Stamps' } });
+  await request(h.app, `/api/lines/${milk.body.line.id}/move`, { cookie: ada, body: { to: errands } });
+  await request(h.app, `/api/lines/${stamps.body.line.id}/move`, { cookie: ada, body: { to: '2026-09-30' } });
+  const view = await week();
+  const byName = Object.fromEntries(view.body.lists.map((list: { name: string; lines: { title: string }[] }) => [list.name, titles(list.lines)]));
+  assert.deepEqual(byName.Groceries, []);
+  assert.deepEqual(byName.Errands, ['Milk']);
+  assert.deepEqual(titles(view.body.days[2].lines), ['Stamps']);
+  assert.equal(view.body.days[2].date, '2026-09-30');
+});
+
+test('archiving a list hides it until it is restored', async () => {
+  const created = await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Trips' } });
+  const trips = created.body.list.id as string;
+  await request(h.app, `/api/lists/${trips}/lines`, { cookie: ada, body: { title: 'Lisbon' } });
+  const archived = await request(h.app, `/api/lists/${trips}/archive`, { method: 'POST', cookie: ada });
+  assert.equal(archived.status, 200);
+  const hidden = await week();
+  assert.deepEqual(
+    hidden.body.lists.map((list: { name: string }) => list.name),
+    ['Someday'],
+  );
+  assert.deepEqual(hidden.body.archived, [{ id: trips, name: 'Trips' }]);
+  await request(h.app, `/api/lists/${trips}/restore`, { method: 'POST', cookie: ada });
+  const restored = await week();
+  const tripsList = restored.body.lists.find((list: { name: string }) => list.name === 'Trips');
+  assert.deepEqual(titles(tripsList.lines), ['Lisbon']);
+  assert.deepEqual(restored.body.archived, []);
+});
+
+test('a list can be renamed, and a blank name is rejected', async () => {
+  const created = await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Errands' } });
+  const id = created.body.list.id as string;
+  const blank = await request(h.app, `/api/lists/${id}`, { method: 'PATCH', cookie: ada, body: { name: '   ' } });
+  assert.equal(blank.status, 400);
+  const renamed = await request(h.app, `/api/lists/${id}`, { method: 'PATCH', cookie: ada, body: { name: 'Out' } });
+  assert.equal(renamed.status, 200);
+  const view = await week();
+  assert.equal(view.body.lists.some((list: { name: string }) => list.name === 'Out'), true);
+});
+
+test('moving onto an archived list is rejected', async () => {
+  const created = await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Trips' } });
+  const trips = created.body.list.id as string;
+  await request(h.app, `/api/lists/${trips}/archive`, { method: 'POST', cookie: ada });
+  const someday = await request(h.app, '/api/someday/lines', { cookie: ada, body: { title: 'Later' } });
+  const moved = await request(h.app, `/api/lines/${someday.body.line.id}/move`, { cookie: ada, body: { to: trips } });
+  assert.equal(moved.status, 400);
+  const view = await week();
+  assert.deepEqual(titles(view.body.someday), ['Later']);
+});

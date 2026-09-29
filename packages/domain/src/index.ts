@@ -17,6 +17,7 @@ export {
   isRepeat,
   lineOnDate,
   projectDate,
+  projectList,
   projectSomeday,
   REPEATS,
 } from "./lines.ts";

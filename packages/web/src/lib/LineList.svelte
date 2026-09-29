@@ -1,7 +1,7 @@
 <script lang="ts">
   import { TRIGGERS, dragHandle, dragHandleZone, type DndEvent } from "svelte-dnd-action";
   import type { Line } from "./api";
-  import { drag } from "./drag.svelte";
+  import { drag, packDrag, unpackDrag } from "./drag.svelte";
 
   type DndItem = { id: string; line: Line; isDndShadowItem?: boolean };
 
@@ -28,14 +28,14 @@
   const doneLines = $derived(lines.filter((line) => line.done));
 
   $effect(() => {
-    items = openLines.map((line) => ({ id: `${placement}:${line.id}`, line }));
+    items = openLines.map((line) => ({ id: packDrag(placement, line.id), line }));
   });
 
   function consider(event: CustomEvent<DndEvent<DndItem>>) {
     items = event.detail.items;
     const { trigger, id } = event.detail.info;
     if (trigger === TRIGGERS.DRAG_STARTED) {
-      const lineId = id.slice(id.indexOf(":") + 1);
+      const lineId = unpackDrag(id)?.lineId;
       const line = lines.find((entry) => entry.id === lineId);
       if (line) drag.start(line);
     }
@@ -52,10 +52,9 @@
       return;
     }
     if (trigger !== TRIGGERS.DROPPED_INTO_ZONE) return;
-    const draggedId = event.detail.info.id;
-    const splitAt = draggedId.indexOf(":");
-    const from = draggedId.slice(0, splitAt);
-    const lineId = draggedId.slice(splitAt + 1);
+    const dragged = unpackDrag(event.detail.info.id);
+    if (!dragged) return;
+    const { from, lineId } = dragged;
     if (from === placement) {
       const openIds = event.detail.items
         .filter((item) => item.line && !item.isDndShadowItem && !item.line.done)

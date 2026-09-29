@@ -36,6 +36,18 @@ create table if not exists sign_in_codes (
 
 create index if not exists sign_in_codes_email_idx on sign_in_codes (email, created_at);
 
+create table if not exists lists (
+  id text primary key,
+  account_id text not null references accounts(id),
+  name text not null,
+  rank integer not null,
+  archived_at text,
+  inbox boolean not null
+);
+
+create unique index if not exists lists_one_inbox on lists (account_id) where inbox = true;
+create index if not exists lists_account_idx on lists (account_id, rank);
+
 create table if not exists lines (
   id text primary key,
   account_id text not null references accounts(id),
@@ -43,14 +55,15 @@ create table if not exists lines (
   color text not null,
   done boolean not null,
   placement_date text,
+  list_id text,
   someday boolean not null,
   repeat text,
   repeat_end text,
   rank integer not null,
   done_rank integer,
   constraint lines_placement check (
-    (someday = true and placement_date is null and repeat is null)
-    or (someday = false and placement_date is not null)
+    (list_id is not null and placement_date is null and repeat is null)
+    or (list_id is null and someday = false and placement_date is not null)
   )
 );
 
@@ -73,12 +86,45 @@ create table if not exists carry_runs (
 );
 `;
 
+const LIST_PLACEMENT = `
+  (list_id is not null and placement_date is null and repeat is null)
+  or (list_id is null and someday = false and placement_date is not null)
+`;
+
 export async function migrate(db: Db): Promise<void> {
   const statements = SCHEMA.split(';')
     .map((statement) => statement.trim())
     .filter((statement) => statement.length > 0);
   for (const statement of statements) {
     await db.query(statement);
+  }
+  await db.query(`alter table lines add column if not exists list_id text`);
+  const accounts = await db.query<{ id: string }>(`select id from accounts`);
+  for (const account of accounts.rows) {
+    const existing = await db.query<{ id: string }>(
+      `select id from lists where account_id = $1 and inbox = true`,
+      [account.id],
+    );
+    let listId = existing.rows[0]?.id;
+    if (!listId) {
+      listId = crypto.randomUUID();
+      await db.query(
+        `insert into lists (id, account_id, name, rank, archived_at, inbox) values ($1, $2, 'Someday', 1, null, true)`,
+        [listId, account.id],
+      );
+    }
+    await db.query(
+      `update lines set list_id = $1 where account_id = $2 and someday = true and list_id is null`,
+      [listId, account.id],
+    );
+  }
+  await db.query(`alter table lines drop constraint if exists lines_placement`);
+  await db.query(`alter table lines add constraint lines_placement check (${LIST_PLACEMENT})`);
+  const foreignKey = await db.query<{ conname: string }>(
+    `select conname from pg_constraint where conname = 'lines_list_fk'`,
+  );
+  if (foreignKey.rows.length === 0) {
+    await db.query(`alter table lines add constraint lines_list_fk foreign key (list_id) references lists(id)`);
   }
 }
 

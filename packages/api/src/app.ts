@@ -4,15 +4,20 @@ import type { Clock } from './clock.ts';
 import { migrate, type Db } from './db.ts';
 import type { Mailer } from './mailer.ts';
 import {
+  archiveTaskList,
   createLine,
+  createTaskList,
   deleteLine,
+  inboxListId,
   moveLine,
   patchLine,
   readDay,
   readMonth,
   readSettings,
   readWeek,
+  renameTaskList,
   reorderLines,
+  restoreTaskList,
   runCarry,
   updateSettings,
 } from './planner.ts';
@@ -93,11 +98,58 @@ export async function createApp(options: {
     return lineResult(c, result, 201);
   });
 
+  app.post('/api/lists', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await createTaskList(options.db, account.id, body?.name);
+    return lineResult(c, result, 201);
+  });
+
+  app.patch('/api/lists/:id', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await renameTaskList(options.db, account.id, c.req.param('id'), body?.name);
+    return lineResult(c, result, 200);
+  });
+
+  app.post('/api/lists/:id/archive', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const result = await archiveTaskList(options.db, account.id, c.req.param('id'), options.clock.now());
+    return lineResult(c, result, 200);
+  });
+
+  app.post('/api/lists/:id/restore', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const result = await restoreTaskList(options.db, account.id, c.req.param('id'));
+    return lineResult(c, result, 200);
+  });
+
+  app.post('/api/lists/:id/lines', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await createLine(options.db, account.id, { listId: c.req.param('id') }, body?.title);
+    return lineResult(c, result, 201);
+  });
+
+  app.post('/api/lists/:id/order', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await reorderLines(options.db, account.id, { listId: c.req.param('id') }, body?.ids);
+    return lineResult(c, result, 200);
+  });
+
   app.post('/api/someday/lines', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const result = await createLine(options.db, account.id, { someday: true }, body?.title);
+    const listId = await inboxListId(options.db, account.id);
+    const result = await createLine(options.db, account.id, { listId }, body?.title);
     return lineResult(c, result, 201);
   });
 
@@ -174,7 +226,8 @@ export async function createApp(options: {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const result = await reorderLines(options.db, account.id, { someday: true }, body?.ids);
+    const listId = await inboxListId(options.db, account.id);
+    const result = await reorderLines(options.db, account.id, { listId }, body?.ids);
     return lineResult(c, result, 200);
   });
 

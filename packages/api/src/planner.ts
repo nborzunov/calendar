@@ -13,6 +13,7 @@ import {
   mondayOf,
   monthOf,
   projectDate,
+  projectList,
   projectSomeday,
   type Carry,
   type Color,
@@ -24,24 +25,37 @@ import {
   type ViewLine,
 } from '@calendar/domain';
 
-type Place = { someday: true } | { date: string };
+type Place = { listId: string } | { date: string };
+
+type TaskList = {
+  id: string;
+  name: string;
+  rank: number;
+  archived_at: string | null;
+  inbox: boolean;
+};
 
 type WeekView = {
   today: string;
   start: string;
   days: { date: string; lines: ViewLine[] }[];
   someday: ViewLine[];
+  lists: { id: string; name: string; lines: ViewLine[] }[];
+  archived: { id: string; name: string }[];
 };
 
+const LIST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function samePlace(line: StoredLine, place: Place): boolean {
-  if ('someday' in place) return line.someday;
-  return !line.someday && line.placement_date === place.date;
+  if ('listId' in place) return line.list_id === place.listId;
+  return line.list_id == null && !line.someday && line.placement_date === place.date;
 }
 
 function normalizeLine(row: StoredLine): StoredLine {
   return {
     ...row,
     done: row.done === true,
+    list_id: row.list_id ?? null,
     someday: row.someday === true,
     rank: Number(row.rank),
     done_rank: row.done_rank == null ? null : Number(row.done_rank),
@@ -50,7 +64,7 @@ function normalizeLine(row: StoredLine): StoredLine {
 
 async function loadLines(sql: Sql, accountId: string): Promise<StoredLine[]> {
   const result = await sql.query<StoredLine>(
-    `select id, title, color, done, placement_date, someday, repeat, repeat_end, rank, done_rank
+    `select id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank
      from lines where account_id = $1`,
     [accountId],
   );
@@ -59,7 +73,7 @@ async function loadLines(sql: Sql, accountId: string): Promise<StoredLine[]> {
 
 async function loadLine(sql: Sql, accountId: string, lineId: string): Promise<StoredLine | null> {
   const result = await sql.query<StoredLine>(
-    `select id, title, color, done, placement_date, someday, repeat, repeat_end, rank, done_rank
+    `select id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank
      from lines where account_id = $1 and id = $2`,
     [accountId, lineId],
   );
@@ -90,6 +104,134 @@ async function lockAccount(sql: Sql, accountId: string): Promise<void> {
   await sql.query(`select id from accounts where id = $1 for update`, [accountId]);
 }
 
+function mapList(row: { id: string; name: string; rank: number | string; archived_at: string | null; inbox: boolean }): TaskList {
+  return {
+    id: row.id,
+    name: row.name,
+    rank: Number(row.rank),
+    archived_at: row.archived_at,
+    inbox: row.inbox === true,
+  };
+}
+
+async function loadLists(sql: Sql, accountId: string): Promise<TaskList[]> {
+  const result = await sql.query<{ id: string; name: string; rank: number; archived_at: string | null; inbox: boolean }>(
+    `select id, name, rank, archived_at, inbox from lists where account_id = $1 order by rank asc, id asc`,
+    [accountId],
+  );
+  return result.rows.map(mapList);
+}
+
+async function loadList(sql: Sql, accountId: string, listId: string): Promise<TaskList | null> {
+  const result = await sql.query<{ id: string; name: string; rank: number; archived_at: string | null; inbox: boolean }>(
+    `select id, name, rank, archived_at, inbox from lists where account_id = $1 and id = $2`,
+    [accountId, listId],
+  );
+  const row = result.rows[0];
+  return row ? mapList(row) : null;
+}
+
+async function ensureInbox(sql: Sql, accountId: string): Promise<string> {
+  const lists = await loadLists(sql, accountId);
+  const inbox = lists.find((list) => list.inbox);
+  if (inbox) return inbox.id;
+  const id = crypto.randomUUID();
+  const rank = lists.reduce((max, list) => Math.max(max, list.rank), 0) + 1;
+  await sql.query(
+    `insert into lists (id, account_id, name, rank, archived_at, inbox) values ($1, $2, 'Someday', $3, null, true)`,
+    [id, accountId, rank],
+  );
+  return id;
+}
+
+export async function inboxListId(db: Db, accountId: string): Promise<string> {
+  return db.transaction(async (sql) => {
+    await lockAccount(sql, accountId);
+    return ensureInbox(sql, accountId);
+  });
+}
+
+function cleanListName(value: unknown): string | null | { error: 'empty-name' | 'invalid-name' } {
+  if (typeof value !== 'string') return { error: 'empty-name' };
+  const name = value.trim().replace(/\s+/g, ' ');
+  if (!name) return { error: 'empty-name' };
+  if (name.length > 40) return { error: 'invalid-name' };
+  return name;
+}
+
+export async function createTaskList(
+  db: Db,
+  accountId: string,
+  nameInput: unknown,
+): Promise<{ list: { id: string; name: string } } | { error: 'empty-name' | 'invalid-name' }> {
+  const name = cleanListName(nameInput);
+  if (name == null || typeof name !== 'string') return name ?? { error: 'empty-name' };
+  return db.transaction(async (sql) => {
+    await lockAccount(sql, accountId);
+    await ensureInbox(sql, accountId);
+    const lists = await loadLists(sql, accountId);
+    const rank = lists.reduce((max, list) => Math.max(max, list.rank), 0) + 1;
+    const id = crypto.randomUUID();
+    await sql.query(
+      `insert into lists (id, account_id, name, rank, archived_at, inbox) values ($1, $2, $3, $4, null, false)`,
+      [id, accountId, name, rank],
+    );
+    return { list: { id, name } };
+  });
+}
+
+export async function renameTaskList(
+  db: Db,
+  accountId: string,
+  listId: string,
+  nameInput: unknown,
+): Promise<{ ok: true; name: string } | { error: 'not-found' | 'empty-name' | 'invalid-name' }> {
+  const name = cleanListName(nameInput);
+  if (name == null || typeof name !== 'string') return name ?? { error: 'empty-name' };
+  return db.transaction(async (sql) => {
+    await lockAccount(sql, accountId);
+    const list = await loadList(sql, accountId, listId);
+    if (!list) return { error: 'not-found' };
+    await sql.query(`update lists set name = $1 where id = $2 and account_id = $3`, [name, listId, accountId]);
+    return { ok: true as const, name };
+  });
+}
+
+export async function archiveTaskList(
+  db: Db,
+  accountId: string,
+  listId: string,
+  now: Date,
+): Promise<{ ok: true } | { error: 'not-found' }> {
+  return db.transaction(async (sql) => {
+    await lockAccount(sql, accountId);
+    const list = await loadList(sql, accountId, listId);
+    if (!list) return { error: 'not-found' };
+    if (!list.archived_at) {
+      await sql.query(`update lists set archived_at = $1 where id = $2 and account_id = $3`, [
+        now.toISOString(),
+        listId,
+        accountId,
+      ]);
+    }
+    return { ok: true as const };
+  });
+}
+
+export async function restoreTaskList(
+  db: Db,
+  accountId: string,
+  listId: string,
+): Promise<{ ok: true } | { error: 'not-found' }> {
+  return db.transaction(async (sql) => {
+    await lockAccount(sql, accountId);
+    const list = await loadList(sql, accountId, listId);
+    if (!list) return { error: 'not-found' };
+    await sql.query(`update lists set archived_at = null where id = $1 and account_id = $2`, [listId, accountId]);
+    return { ok: true as const };
+  });
+}
+
 export async function readDay(
   db: Db,
   accountId: string,
@@ -107,7 +249,7 @@ export async function createLine(
   accountId: string,
   place: Place,
   titleInput: unknown,
-): Promise<{ line: ViewLine } | { error: 'empty-title' | 'invalid-date' }> {
+): Promise<{ line: ViewLine } | { error: 'empty-title' | 'invalid-date' | 'not-found' }> {
   const title = cleanTitle(titleInput);
   if (!title) return { error: 'empty-title' };
   if ('date' in place && !isIsoDate(place.date)) return { error: 'invalid-date' };
@@ -117,16 +259,18 @@ export async function createLine(
     const overrides = await loadOverrides(sql, accountId);
     const rank = allocateRank(lines, overrides);
     const id = crypto.randomUUID();
-    if ('someday' in place) {
+    if ('listId' in place) {
+      const list = await loadList(sql, accountId, place.listId);
+      if (!list || list.archived_at) return { error: 'not-found' as const };
       await sql.query(
-        `insert into lines (id, account_id, title, color, done, placement_date, someday, repeat, repeat_end, rank, done_rank)
-         values ($1, $2, $3, 'none', false, null, true, null, null, $4, null)`,
-        [id, accountId, title, rank],
+        `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+         values ($1, $2, $3, 'none', false, null, $4, $5, null, null, $6, null)`,
+        [id, accountId, title, list.id, list.inbox, rank],
       );
     } else {
       await sql.query(
-        `insert into lines (id, account_id, title, color, done, placement_date, someday, repeat, repeat_end, rank, done_rank)
-         values ($1, $2, $3, 'none', false, $4, false, null, null, $5, null)`,
+        `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+         values ($1, $2, $3, 'none', false, $4, null, false, null, null, $5, null)`,
         [id, accountId, title, place.date, rank],
       );
     }
@@ -195,7 +339,7 @@ export async function reorderLines(
     await lockAccount(sql, accountId);
     const lines = await loadLines(sql, accountId);
     const overrides = await loadOverrides(sql, accountId);
-    const projected = "someday" in place ? projectSomeday(lines, overrides) : projectDate(place.date, lines, overrides);
+    const projected = "listId" in place ? projectList(place.listId, lines) : projectDate(place.date, lines, overrides);
     const open = projected.filter((line) => !line.done);
     const openIds = open.map((line) => line.id);
     const same =
@@ -226,12 +370,12 @@ export async function moveLine(
     if (!line) return { error: 'not-found' };
     const overrides = await loadOverrides(sql, accountId);
     if (line.repeat) return moveOccurrence(sql, accountId, line, overrides, destination, on);
-    const place = destinationFor(line, destination);
+    const place = await destinationFor(sql, accountId, line, destination);
     if ('error' in place) return place;
     if (samePlace(line, place)) return { ok: true as const };
     const lines = await loadLines(sql, accountId);
     const rank = allocateRank(lines, overrides);
-    await placeExisting(sql, line, place, line.done ? line.rank : rank, line.done ? rank : line.done_rank);
+    await placeExisting(sql, accountId, line, place, line.done ? line.rank : rank, line.done ? rank : line.done_rank);
     return { ok: true as const };
   });
 }
@@ -259,22 +403,35 @@ export async function deleteLine(
   });
 }
 
-function resolveDestination(to: unknown): { someday: true } | { to: 'tomorrow' | 'next-week' } | { date: string } | { error: 'invalid-destination' } {
+type Destination =
+  | { someday: true }
+  | { listId: string }
+  | { to: 'tomorrow' | 'next-week' }
+  | { date: string };
+
+function resolveDestination(to: unknown): Destination | { error: 'invalid-destination' } {
   if (to === 'someday') return { someday: true };
   if (to === 'tomorrow' || to === 'next-week') return { to };
   if (typeof to === 'string' && isIsoDate(to)) return { date: to };
+  if (typeof to === 'string' && LIST_ID.test(to)) return { listId: to };
   return { error: 'invalid-destination' };
 }
 
-function destinationFor(
+async function destinationFor(
+  sql: Sql,
+  accountId: string,
   line: StoredLine,
-  destination: { someday: true } | { to: 'tomorrow' | 'next-week' } | { date: string },
-): Place | { error: 'needs-date' } {
+  destination: Destination,
+): Promise<Place | { error: 'needs-date' | 'invalid-destination' }> {
   if ('to' in destination) {
-    if (line.someday || !line.placement_date) return { error: 'needs-date' };
+    if (line.someday || line.list_id || !line.placement_date) return { error: 'needs-date' };
     return { date: addDays(line.placement_date, destination.to === 'tomorrow' ? 1 : 7) };
   }
-  return destination;
+  if ('date' in destination) return destination;
+  if ('someday' in destination) return { listId: await ensureInbox(sql, accountId) };
+  const list = await loadList(sql, accountId, destination.listId);
+  if (!list || list.archived_at) return { error: 'invalid-destination' };
+  return { listId: list.id };
 }
 
 export async function readWeek(db: Db, accountId: string, requested: string | null, now: Date): Promise<WeekView | null> {
@@ -288,7 +445,17 @@ export async function readWeek(db: Db, accountId: string, requested: string | nu
     const date = addDays(start, index);
     return { date, lines: projectDate(date, lines, overrides) };
   });
-  return { today, start, days, someday: projectSomeday(lines, overrides) };
+  await ensureInbox(db, accountId);
+  const taskLists = await loadLists(db, accountId);
+  const active = taskLists.filter((list) => !list.archived_at);
+  return {
+    today,
+    start,
+    days,
+    someday: projectSomeday(lines, overrides),
+    lists: active.map((list) => ({ id: list.id, name: list.name, lines: projectList(list.id, lines) })),
+    archived: taskLists.filter((list) => list.archived_at).map((list) => ({ id: list.id, name: list.name })),
+  };
 }
 
 export async function readSettings(db: Db, accountId: string): Promise<{ carry: Carry }> {
@@ -318,12 +485,15 @@ export async function runCarry(db: Db, accountId: string, now: Date): Promise<vo
     const lines = await loadLines(sql, accountId);
     const overrides = await loadOverrides(sql, accountId);
     const moving = carryCandidates(lines, overrides, yesterday);
-    const place: Place = mode === 'next-day' ? { date: today } : { someday: true };
+    if (mode === 'someday') await ensureInbox(sql, accountId);
+    const listId = mode === 'someday' ? await activeCarryList(sql, accountId) : null;
+    if (mode === 'someday' && !listId) return;
+    const place: Place = mode === 'next-day' ? { date: today } : { listId: listId as string };
     let rank = allocateRank(lines, overrides);
     for (const view of moving) {
       const stored = lines.find((line) => line.id === view.id);
       if (!stored) continue;
-      await placeExisting(sql, stored, place, rank, stored.done_rank);
+      await placeExisting(sql, accountId, stored, place, rank, stored.done_rank);
       rank += 1;
     }
   });
@@ -389,7 +559,7 @@ async function patchOneOff(
   overrides: OverrideRow[],
   parsed: ParsedPatch,
 ): Promise<{ ok: true } | { error: PatchError }> {
-  if (line.someday && parsed.repeat && parsed.repeat !== 'none') return { error: 'repeat-needs-date' };
+  if ((line.someday || line.list_id) && parsed.repeat && parsed.repeat !== 'none') return { error: 'repeat-needs-date' };
   if (parsed.repeat && parsed.repeat !== 'none') {
     const title = parsed.title ?? line.title;
     const color = parsed.color ?? line.color;
@@ -546,8 +716,8 @@ async function editFuture(
   const newId = crypto.randomUUID();
   await sql.query(`update lines set repeat_end = $1 where id = $2`, [addDays(on, -1), line.id]);
   await sql.query(
-    `insert into lines (id, account_id, title, color, done, placement_date, someday, repeat, repeat_end, rank, done_rank)
-     values ($1, $2, $3, $4, false, $5, false, $6, $7, $8, null)`,
+    `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+     values ($1, $2, $3, $4, false, $5, null, false, $6, $7, $8, null)`,
     [newId, accountId, title, color, on, repeat, line.repeat_end, line.rank],
   );
   await sql.query(
@@ -573,19 +743,26 @@ async function setOccurrenceDone(
   return { ok: true };
 }
 
+async function activeCarryList(sql: Sql, accountId: string): Promise<string | null> {
+  const lists = await loadLists(sql, accountId);
+  const active = lists.filter((list) => !list.archived_at);
+  return (active.find((list) => list.inbox) ?? active[0])?.id ?? null;
+}
+
 async function moveOccurrence(
   sql: Sql,
   accountId: string,
   line: StoredLine,
   overrides: OverrideRow[],
-  destination: { someday: true } | { to: 'tomorrow' | 'next-week' } | { date: string },
+  destination: Destination,
   on: unknown,
-): Promise<{ ok: true } | { error: 'not-found' | 'needs-on' | 'invalid-date' | 'needs-date' }> {
+): Promise<{ ok: true } | { error: 'not-found' | 'needs-on' | 'invalid-date' | 'needs-date' | 'invalid-destination' }> {
   if (typeof on !== 'string') return { error: 'needs-on' };
   if (!isIsoDate(on)) return { error: 'invalid-date' };
   const occurrence = lineOnDate(line, on, overrides);
   if (!occurrence) return { error: 'not-found' };
-  const place = destinationForDate(on, destination);
+  const place = await destinationForDate(sql, accountId, on, destination);
+  if ('error' in place) return place;
   if ('date' in place && place.date === on) return { ok: true };
   const rank = allocateRank(await loadLines(sql, accountId), overrides);
   await insertOneOff(sql, accountId, {
@@ -599,12 +776,18 @@ async function moveOccurrence(
   return { ok: true };
 }
 
-function destinationForDate(
+async function destinationForDate(
+  sql: Sql,
+  accountId: string,
   anchor: string,
-  destination: { someday: true } | { to: 'tomorrow' | 'next-week' } | { date: string },
-): Place {
+  destination: Destination,
+): Promise<Place | { error: 'invalid-destination' }> {
   if ('to' in destination) return { date: addDays(anchor, destination.to === 'tomorrow' ? 1 : 7) };
-  return destination;
+  if ('date' in destination) return destination;
+  if ('someday' in destination) return { listId: await ensureInbox(sql, accountId) };
+  const list = await loadList(sql, accountId, destination.listId);
+  if (!list || list.archived_at) return { error: 'invalid-destination' };
+  return { listId: list.id };
 }
 
 type OverridePatch = {
@@ -645,33 +828,41 @@ async function insertOneOff(
   const id = crypto.randomUUID();
   const rank = input.done ? 0 : input.sort;
   const doneRank = input.done ? input.sort : null;
-  if ('someday' in input.place) {
+  if ('listId' in input.place) {
+    const list = await loadList(sql, accountId, input.place.listId);
     await sql.query(
-      `insert into lines (id, account_id, title, color, done, placement_date, someday, repeat, repeat_end, rank, done_rank)
-       values ($1, $2, $3, $4, $5, null, true, null, null, $6, $7)`,
-      [id, accountId, input.title, input.color, input.done, rank, doneRank],
+      `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+       values ($1, $2, $3, $4, $5, null, $6, $7, null, null, $8, $9)`,
+      [id, accountId, input.title, input.color, input.done, input.place.listId, list?.inbox === true, rank, doneRank],
     );
     return;
   }
   await sql.query(
-    `insert into lines (id, account_id, title, color, done, placement_date, someday, repeat, repeat_end, rank, done_rank)
-     values ($1, $2, $3, $4, $5, $6, false, null, null, $7, $8)`,
+    `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+     values ($1, $2, $3, $4, $5, $6, null, false, null, null, $7, $8)`,
     [id, accountId, input.title, input.color, input.done, input.place.date, rank, doneRank],
   );
 }
 
-async function placeExisting(sql: Sql, line: StoredLine, place: Place, rank: number, doneRank: number | null): Promise<void> {
-  if ('someday' in place) {
+async function placeExisting(
+  sql: Sql,
+  accountId: string,
+  line: StoredLine,
+  place: Place,
+  rank: number,
+  doneRank: number | null,
+): Promise<void> {
+  if ('listId' in place) {
+    const list = await loadList(sql, accountId, place.listId);
+    const inbox = list?.inbox === true;
     await sql.query(
-      `update lines set someday = true, placement_date = null, repeat = null, repeat_end = null, rank = $2, done_rank = $3 where id = $1`,
-      [line.id, rank, doneRank],
+      `update lines set someday = $2, list_id = $3, placement_date = null, repeat = null, repeat_end = null, rank = $4, done_rank = $5 where id = $1`,
+      [line.id, inbox, place.listId, rank, doneRank],
     );
     return;
   }
-  await sql.query(`update lines set someday = false, placement_date = $2, rank = $3, done_rank = $4 where id = $1`, [
-    line.id,
-    place.date,
-    rank,
-    doneRank,
-  ]);
+  await sql.query(
+    `update lines set someday = false, list_id = null, placement_date = $2, rank = $3, done_rank = $4 where id = $1`,
+    [line.id, place.date, rank, doneRank],
+  );
 }
