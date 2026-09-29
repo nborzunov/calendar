@@ -25,7 +25,7 @@ export type Month = {
   year: number;
   month: number;
   today: string;
-  days: { date: string; dots: string[] }[];
+  days: { date: string; dots: string[]; inMonth: boolean }[];
 };
 
 export class ApiError extends Error {

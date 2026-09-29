@@ -63,9 +63,14 @@
   }
 </script>
 
-<section class="editor panel">
-  <h1>Line</h1>
-  <div class="stack">
+<div class="sheet-backdrop" onclick={onClose} role="presentation"></div>
+<div class="sheet editor-sheet" role="dialog" aria-modal="true" aria-label="Line">
+  <div class="sheet-grabber" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <h1>Line</h1>
+    <button type="button" class="text-button sheet-close" onclick={onClose}>Close</button>
+  </div>
+  <div class="sheet-body stack">
     <input type="text" aria-label="Title" bind:value={title} />
     <p class="field-label">Color</p>
     <div class="palette" role="group" aria-label="Color">
@@ -101,12 +106,14 @@
         <button type="button" onclick={() => save("day")}>This day</button>
         <button type="button" onclick={() => save("future")}>This day and the future</button>
       </div>
-    {:else}
-      <button type="button" class="primary" onclick={() => save(null)}>Save</button>
     {/if}
-    <button type="button" class="text-button" onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))}>
+    <button type="button" class="text-button danger-button" onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))}>
       {confirmDelete ? "Delete this line" : "Delete"}
     </button>
-    <button type="button" class="text-button" onclick={onClose}>Back</button>
   </div>
-</section>
+  {#if !ask}
+    <div class="sheet-foot">
+      <button type="button" class="primary" onclick={() => save(null)}>Save</button>
+    </div>
+  {/if}
+</div>
