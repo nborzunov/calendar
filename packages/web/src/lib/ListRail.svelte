@@ -4,7 +4,7 @@
   import { pageSwipe } from "./pageSwipe";
   import AddLine from "./AddLine.svelte";
   import LineList from "./LineList.svelte";
-  import MenuSheet from "./MenuSheet.svelte";
+  import ReorderLists from "./ReorderLists.svelte";
 
   let {
     lists,
@@ -22,6 +22,7 @@
     onColor,
     onArchive,
     onArchiveLine,
+    onReorderLists,
     onFocused,
   }: {
     lists: TaskList[];
@@ -39,6 +40,7 @@
     onColor: (line: Line, placement: string, color: string) => void;
     onArchive: (listId: string) => void;
     onArchiveLine: (line: Line, placement: string) => void;
+    onReorderLists: (ids: string[]) => void;
     onFocused: () => void;
   } = $props();
 
@@ -49,8 +51,10 @@
   let renameField = $state<HTMLInputElement | null>(null);
   let creating = $state("");
   let nameField = $state<HTMLInputElement | null>(null);
+  let reordering = $state(false);
   let menuId = $state<string | null>(null);
   let confirmArchive = $state(false);
+  let menuBox = $state<{ top: number; right: number; above: boolean } | null>(null);
 
   const menuList = $derived(lists.find((list) => list.id === menuId) ?? null);
 
@@ -60,9 +64,17 @@
     return `list:${listId}`;
   }
 
+  function closeMenu() {
+    menuId = null;
+    confirmArchive = false;
+    menuBox = null;
+  }
+
   function syncPage() {
     if (!rail || rail.clientWidth === 0) return;
-    page = Math.min(formIndex, Math.max(0, Math.round(rail.scrollLeft / rail.clientWidth)));
+    const next = Math.min(formIndex, Math.max(0, Math.round(rail.scrollLeft / rail.clientWidth)));
+    if (next !== page && menuId) closeMenu();
+    page = next;
   }
 
   function scrollToPage(index: number, smooth: boolean) {
@@ -100,13 +112,25 @@
   function startRename(list: TaskList) {
     editing = list.id;
     nameDraft = list.name;
-    menuId = null;
+    closeMenu();
+  }
+
+  function openMenu(listId: string, button: HTMLElement) {
+    const rect = button.getBoundingClientRect();
+    const right = Math.max(12, window.innerWidth - rect.right);
+    menuBox = {
+      top: rect.bottom + 6,
+      right,
+      above: rect.bottom + 96 > window.innerHeight - 72,
+    };
+    if (menuBox.above) menuBox = { ...menuBox, top: window.innerHeight - rect.top + 6 };
+    menuId = listId;
     confirmArchive = false;
   }
 
-  function openMenu(listId: string) {
-    menuId = listId;
-    confirmArchive = false;
+  function onMenuKey(event: KeyboardEvent) {
+    if (event.key !== "Escape" || reordering) return;
+    if (menuId) closeMenu();
   }
 
   async function saveRename(listId: string) {
@@ -183,8 +207,8 @@
                 aria-label={`Menu for ${list.name}`}
                 aria-haspopup="menu"
                 aria-expanded={menuId === list.id}
-                onclick={() => openMenu(list.id)}
-              ><i></i><i></i><i></i></button>
+                onclick={(event) => openMenu(list.id, event.currentTarget)}
+              ><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18.5" r="1.6"/></svg></button>
             {/if}
           </div>
           <LineList
@@ -216,11 +240,23 @@
   </div>
 </div>
 
-{#if menuList}
-  <MenuSheet title={menuList.name} onClose={() => (menuId = null)}>
-    <button type="button" onclick={() => startRename(menuList)}>Rename</button>
+<svelte:window onkeydown={onMenuKey} />
+
+{#if menuList && menuBox}
+  <button type="button" class="list-menu-dismiss" aria-label="Close menu" onclick={closeMenu}></button>
+  <div
+    class="list-menu"
+    role="menu"
+    aria-label={menuList.name}
+    style:top={menuBox.above ? "auto" : `${menuBox.top}px`}
+    style:bottom={menuBox.above ? `${menuBox.top}px` : "auto"}
+    style:right={`${menuBox.right}px`}
+  >
+    <button type="button" role="menuitem" onclick={() => startRename(menuList)}>Rename</button>
+    <button type="button" role="menuitem" onclick={() => { closeMenu(); reordering = true; }}>Reorder</button>
     <button
       type="button"
+      role="menuitem"
       class="menu-danger"
       onclick={() => {
         if (!confirmArchive) {
@@ -228,8 +264,16 @@
           return;
         }
         onArchive(menuList.id);
-        menuId = null;
+        closeMenu();
       }}
     >{confirmArchive ? "Archive this list" : "Archive"}</button>
-  </MenuSheet>
+  </div>
+{/if}
+
+{#if reordering}
+  <ReorderLists
+    lists={lists.map((list) => ({ id: list.id, name: list.name }))}
+    onSave={onReorderLists}
+    onClose={() => (reordering = false)}
+  />
 {/if}

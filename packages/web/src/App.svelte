@@ -332,20 +332,9 @@
     }
   }
 
-  async function moveList(listId: string, delta: -1 | 1) {
-    if (!week) return;
-    const ids = week.lists.map((list) => list.id);
-    const index = ids.indexOf(listId);
-    const next = index + delta;
-    if (index < 0 || next < 0 || next >= ids.length) return;
-    const swapped = ids.slice();
-    const previous = swapped[index];
-    const neighbor = swapped[next];
-    if (!previous || !neighbor) return;
-    swapped[index] = neighbor;
-    swapped[next] = previous;
+  async function reorderLists(ids: string[]) {
     try {
-      await api("/api/lists/order", { body: { ids: swapped } });
+      await api("/api/lists/order", { body: { ids } });
       errorText = "";
       await load();
     } catch (error) {
@@ -631,11 +620,9 @@
         {#if week}
           <h2 class="settings-label">Lists</h2>
           <div class="list-admin">
-            {#each week.lists as list, index (list.id)}
+            {#each week.lists as list (list.id)}
               <div class="list-admin-row">
                 <span>{list.name}</span>
-                <button type="button" onclick={() => moveList(list.id, -1)} disabled={index === 0}>Up</button>
-                <button type="button" onclick={() => moveList(list.id, 1)} disabled={index === week.lists.length - 1}>Down</button>
                 <button type="button" onclick={() => archiveList(list.id)}>Archive</button>
               </div>
             {/each}
@@ -802,6 +789,7 @@
           onColor={(item, place, color) => { void patchLine(item, place, { color }); }}
           onArchive={archiveList}
           onArchiveLine={archiveLine}
+          onReorderLists={reorderLists}
           onFocused={() => (focusListId = null)}
         />
       </section>

@@ -490,6 +490,7 @@ button {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
+  min-height: 44px;
 }
 
 .list-side { width: 44px; }
@@ -497,30 +498,29 @@ button {
 .more {
   width: 44px;
   height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  color: var(--ink);
+  margin-right: -8px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
 }
 
-.more i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
+.more svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
 }
+
+.more:active { color: var(--ink); }
 
 .list-heading { min-width: 0; text-align: center; }
 
 .list-title {
   margin: 0;
   width: 100%;
-  min-height: 44px;
   font-size: 22px;
   font-weight: 560;
   letter-spacing: -0.03em;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 
 button.list-title {
@@ -569,6 +569,31 @@ label.field-label { display: block; }
   opacity: 0.28;
   cursor: default;
 }
+
+.reorder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reorder-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 12px 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.reorder-row span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 560;
+}
+
+.reorder-row.is-shadow { opacity: 0.35; }
 
 .step:disabled {
   opacity: 0.28;
@@ -953,6 +978,41 @@ input.list-rename {
   padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: #fff;
+}
+
+.list-menu-dismiss {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  cursor: default;
+}
+
+.list-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 148px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 24px rgba(28, 25, 23, 0.12);
+}
+
+.list-menu button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.list-menu button:hover,
+.list-menu button:active {
+  background: var(--paper);
 }
 
 .menu-card {
