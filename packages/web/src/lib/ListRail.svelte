@@ -1,12 +1,14 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { Line, TaskList } from "./api";
+  import { pageSwipe } from "./pageSwipe";
   import AddLine from "./AddLine.svelte";
   import LineList from "./LineList.svelte";
+  import MenuSheet from "./MenuSheet.svelte";
 
   let {
     lists,
-    archived,
+    days,
     locked = false,
     focusId = null,
     onToggle,
@@ -16,12 +18,14 @@
     onAdd,
     onCreate,
     onRename,
+    onRenameLine,
+    onColor,
     onArchive,
-    onRestore,
+    onArchiveLine,
     onFocused,
   }: {
     lists: TaskList[];
-    archived: { id: string; name: string }[];
+    days: { date: string; label: string }[];
     locked?: boolean;
     focusId?: string | null;
     onToggle: (line: Line, placement: string, done: boolean) => void;
@@ -31,22 +35,34 @@
     onAdd: (listId: string, title: string) => Promise<boolean>;
     onCreate: (name: string) => Promise<boolean>;
     onRename: (listId: string, name: string) => Promise<boolean>;
+    onRenameLine: (line: Line, placement: string, title: string) => Promise<boolean>;
+    onColor: (line: Line, placement: string, color: string) => void;
     onArchive: (listId: string) => void;
-    onRestore: (listId: string) => void;
+    onArchiveLine: (line: Line, placement: string) => void;
     onFocused: () => void;
   } = $props();
 
   let rail = $state<HTMLDivElement | null>(null);
+  let page = $state(0);
   let editing = $state<string | null>(null);
   let nameDraft = $state("");
   let renameField = $state<HTMLInputElement | null>(null);
-  let confirmArchive = $state<string | null>(null);
   let creating = $state("");
+  let nameField = $state<HTMLInputElement | null>(null);
+  let menuId = $state<string | null>(null);
+  let confirmArchive = $state(false);
 
-  const pages = $derived(lists.length + 1);
+  const menuList = $derived(lists.find((list) => list.id === menuId) ?? null);
+
+  const formIndex = $derived(lists.length);
 
   function placement(listId: string) {
     return `list:${listId}`;
+  }
+
+  function syncPage() {
+    if (!rail || rail.clientWidth === 0) return;
+    page = Math.min(formIndex, Math.max(0, Math.round(rail.scrollLeft / rail.clientWidth)));
   }
 
   function scrollToPage(index: number, smooth: boolean) {
@@ -55,13 +71,13 @@
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!smooth || reduce) rail.scrollLeft = left;
     else rail.scrollTo({ left, behavior: "smooth" });
+    page = index;
+    if (index === formIndex) void tick().then(() => nameField?.focus());
   }
 
-  function step(delta: number) {
-    if (!rail || rail.clientWidth === 0) return;
-    const index = Math.round(rail.scrollLeft / rail.clientWidth);
-    const next = Math.min(pages - 1, Math.max(0, index + delta));
-    scrollToPage(next, true);
+  function settlePage() {
+    syncPage();
+    if (page === formIndex) void tick().then(() => nameField?.focus());
   }
 
   $effect(() => {
@@ -84,14 +100,20 @@
   function startRename(list: TaskList) {
     editing = list.id;
     nameDraft = list.name;
-    confirmArchive = null;
+    menuId = null;
+    confirmArchive = false;
+  }
+
+  function openMenu(listId: string) {
+    menuId = listId;
+    confirmArchive = false;
   }
 
   async function saveRename(listId: string) {
     const next = nameDraft.trim();
-    const current = lists.find((list) => list.id === listId)?.name;
+    const currentName = lists.find((list) => list.id === listId)?.name;
     editing = null;
-    if (!next || next === current) return;
+    if (!next || next === currentName) return;
     await onRename(listId, next);
   }
 
@@ -104,12 +126,37 @@
 </script>
 
 <div class="list-rail">
-  <div class="h-pager" class:is-held={locked} bind:this={rail} aria-label="Lists">
-    {#each lists as list, index (list.id)}
-      <section class="h-page">
-        <div class="list-card">
-          <div class="list-head">
-            <button type="button" class="step" aria-label="Previous list" onclick={() => step(-1)} disabled={index === 0}>‹</button>
+  <div class="list-card" use:pageSwipe={{ enabled: !locked && lists.length > 0, mode: "free", target: rail }}>
+    <div class="list-pips" aria-label="Lists">
+      {#each lists as list, index (list.id)}
+        <button
+          type="button"
+          class="list-pip"
+          aria-label={list.name}
+          aria-current={index === page}
+          onclick={() => scrollToPage(index, true)}
+        ></button>
+      {/each}
+      <button
+        type="button"
+        class="list-plus"
+        aria-label="New list"
+        aria-current={page === formIndex}
+        onclick={() => scrollToPage(formIndex, true)}
+      >+</button>
+    </div>
+    <div
+      class="h-pager"
+      class:is-held={locked}
+      bind:this={rail}
+      onscroll={syncPage}
+      onscrollend={settlePage}
+      aria-label="Lists"
+    >
+      {#each lists as list (list.id)}
+        <section class="h-page">
+          <div class="list-title-row">
+            <span class="list-side"></span>
             <div class="list-heading">
               {#if editing === list.id}
                 <input
@@ -124,62 +171,65 @@
                   onblur={() => void saveRename(list.id)}
                 />
               {:else}
-                <button type="button" class="list-title" onclick={() => startRename(list)}>{list.name}</button>
-              {/if}
-              {#if lists.length > 1}
-                <p class="list-count">{index + 1} of {lists.length}</p>
+                <h2 class="list-title">{list.name}</h2>
               {/if}
             </div>
-            <button type="button" class="step" aria-label="Next list" onclick={() => step(1)}>›</button>
-          </div>
-          <div class="list-actions">
-            <button type="button" onclick={() => step(pages - 1)}>New list</button>
-            <button
-              type="button"
-              class:danger-button={confirmArchive === list.id}
-              onclick={() => (confirmArchive === list.id ? onArchive(list.id) : (confirmArchive = list.id))}
-            >
-              {confirmArchive === list.id ? "Archive this list" : "Archive"}
-            </button>
+            {#if editing === list.id}
+              <span class="list-side"></span>
+            {:else}
+              <button
+                type="button"
+                class="more"
+                aria-label={`Menu for ${list.name}`}
+                aria-haspopup="menu"
+                aria-expanded={menuId === list.id}
+                onclick={() => openMenu(list.id)}
+              ><i></i><i></i><i></i></button>
+            {/if}
           </div>
           <LineList
             placement={placement(list.id)}
             lines={list.lines}
+            {days}
             onToggle={(item, done) => onToggle(item, placement(list.id), done)}
             onOpen={onOpen}
             onReorder={onReorder}
             onMove={onMove}
+            onRename={onRenameLine}
+            onColor={onColor}
+            onArchive={onArchiveLine}
           />
           <AddLine label={`Add a line to ${list.name}`} onAdd={(title) => onAdd(list.id, title)} />
-        </div>
-      </section>
-    {/each}
-    <section class="h-page">
-      <div class="list-card">
-        <div class="list-head">
-          <button type="button" class="step" aria-label="Previous list" onclick={() => step(-1)} disabled={lists.length === 0}>‹</button>
-          <div class="list-heading">
-            <h2 class="list-title">New list</h2>
-          </div>
-          <button type="button" class="step" aria-label="Next list" disabled>›</button>
+        </section>
+      {/each}
+      <section class="h-page">
+        <div class="list-heading">
+          <h2 class="list-title">New list</h2>
         </div>
         <form class="stack" onsubmit={createList}>
           <label class="field-label" for="new-list-name">Name</label>
-          <input id="new-list-name" type="text" maxlength="40" autocomplete="off" bind:value={creating} />
+          <input id="new-list-name" type="text" maxlength="40" autocomplete="off" bind:this={nameField} bind:value={creating} />
           <button class="primary" type="submit">Create list</button>
         </form>
-        {#if archived.length > 0}
-          <div class="archived">
-            <h3>Archived</h3>
-            {#each archived as list (list.id)}
-              <div class="archived-row">
-                <span>{list.name}</span>
-                <button type="button" class="text-button" onclick={() => onRestore(list.id)}>Restore</button>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    </section>
+      </section>
+    </div>
   </div>
 </div>
+
+{#if menuList}
+  <MenuSheet title={menuList.name} onClose={() => (menuId = null)}>
+    <button type="button" onclick={() => startRename(menuList)}>Rename</button>
+    <button
+      type="button"
+      class="menu-danger"
+      onclick={() => {
+        if (!confirmArchive) {
+          confirmArchive = true;
+          return;
+        }
+        onArchive(menuList.id);
+        menuId = null;
+      }}
+    >{confirmArchive ? "Archive this list" : "Archive"}</button>
+  </MenuSheet>
+{/if}

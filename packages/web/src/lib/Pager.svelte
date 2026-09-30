@@ -1,21 +1,23 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
+  import { holdOf, pageSwipe } from "./pageSwipe";
 
   let {
     token,
     label,
     locked = false,
+    scroller = $bindable<HTMLDivElement | null>(null),
     onStep,
     children,
   }: {
     token: string;
     label: string;
     locked?: boolean;
+    scroller?: HTMLDivElement | null;
     onStep: (delta: -1 | 1) => void;
     children: Snippet;
   } = $props();
 
-  let scroller = $state<HTMLDivElement | null>(null);
   let settle = false;
 
   function center(node: HTMLDivElement) {
@@ -38,6 +40,7 @@
     };
     void tick().then(place);
     const observer = new ResizeObserver(() => {
+      if (holdOf(node).held) return;
       if (node.scrollLeft === 0) place();
     });
     observer.observe(node);
@@ -48,7 +51,7 @@
   });
 
   function finish() {
-    if (!scroller || settle || locked) return;
+    if (!scroller || settle || locked || holdOf(scroller).held) return;
     const width = scroller.clientWidth;
     if (width === 0) return;
     const index = Math.round(scroller.scrollLeft / width);
@@ -70,6 +73,7 @@
   class="h-pager"
   class:is-held={locked}
   bind:this={scroller}
+  use:pageSwipe={{ enabled: !locked, mode: "center" }}
   onscrollend={finish}
   aria-label={label}
 >
