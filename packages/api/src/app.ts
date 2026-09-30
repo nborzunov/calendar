@@ -4,6 +4,7 @@ import type { Clock } from './clock.ts';
 import { migrate, type Db } from './db.ts';
 import type { Mailer } from './mailer.ts';
 import {
+  archiveEntry,
   archiveTaskList,
   createEntry,
   createTaskList,
@@ -18,6 +19,7 @@ import {
   renameTaskList,
   reorderEntries,
   reorderTaskLists,
+  restoreEntry,
   restoreTaskList,
   runCarry,
   updateSettings,
@@ -185,10 +187,24 @@ export async function createApp(options: {
     return entryResult(c, result, 200);
   });
 
+  app.post('/api/entries/:id/archive', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const result = await archiveEntry(options.db, account.id, c.req.param('id'), options.clock.now());
+    return entryResult(c, result, 200);
+  });
+
+  app.post('/api/entries/:id/restore', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const result = await restoreEntry(options.db, account.id, c.req.param('id'));
+    return entryResult(c, result, 200);
+  });
+
   app.delete('/api/entries/:id', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
-    const result = await deleteEntry(options.db, account.id, c.req.param('id'), c.req.query('on') ?? null);
+    const result = await deleteEntry(options.db, account.id, c.req.param('id'), c.req.query('on') ?? null, options.clock.now());
     return entryResult(c, result, 200);
   });
 

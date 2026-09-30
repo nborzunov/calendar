@@ -1,7 +1,9 @@
 <script lang="ts">
+  import DotsSixVerticalIcon from "phosphor-svelte/lib/DotsSixVerticalIcon";
   import { untrack } from "svelte";
   import { dragHandle, dragHandleZone, TRIGGERS, type DndEvent } from "svelte-dnd-action";
   import { Link, PageContent, Sheet } from "framework7-svelte";
+  import { flipMs, prefersReducedMotion } from "./motion";
 
   type Item = { id: string; name: string; isDndShadowItem?: boolean };
 
@@ -9,10 +11,12 @@
     lists,
     onSave,
     onClose,
+    notice = null,
   }: {
     lists: { id: string; name: string }[];
     onSave: (ids: string[]) => void;
     onClose: () => void;
+    notice?: string | null;
   } = $props();
 
   let items = $state<Item[]>(untrack(() => lists.map((list) => ({ id: list.id, name: list.name }))));
@@ -31,6 +35,7 @@
 <Sheet
   class="reorder-sheet"
   opened
+  animate={!prefersReducedMotion()}
   backdrop
   swipeToClose
   swipeHandler=".editor-grabber"
@@ -45,11 +50,12 @@
     <Link sheetClose>Done</Link>
   </div>
   <PageContent>
+    {#if notice}<p class="status" role="status">{notice}</p>{/if}
     <div
       class="reorder-list planner"
       use:dragHandleZone={{
         items,
-        flipDurationMs: 200,
+        flipDurationMs: flipMs(),
         type: "task-list",
         morphDisabled: true,
         useCursorForDetection: true,
@@ -61,14 +67,7 @@
       {#each items as item (item.id)}
         <div class="reorder-row" class:is-shadow={item.isDndShadowItem}>
           <div class="handle" aria-label={`Move ${item.name}`} use:dragHandle>
-            <svg viewBox="0 0 10 16" aria-hidden="true">
-              <circle cx="2.2" cy="2.2" r="1.45" />
-              <circle cx="7.8" cy="2.2" r="1.45" />
-              <circle cx="2.2" cy="8" r="1.45" />
-              <circle cx="7.8" cy="8" r="1.45" />
-              <circle cx="2.2" cy="13.8" r="1.45" />
-              <circle cx="7.8" cy="13.8" r="1.45" />
-            </svg>
+            <DotsSixVerticalIcon size={20} weight="bold" aria-hidden="true" />
           </div>
           <span>{item.name}</span>
         </div>

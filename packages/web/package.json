@@ -19,6 +19,7 @@
   "dependencies": {
     "framework7": "^9.2.0",
     "framework7-svelte": "^9.2.0",
+    "phosphor-svelte": "^3.1.0",
     "svelte-dnd-action": "^0.9.79"
   }
 }

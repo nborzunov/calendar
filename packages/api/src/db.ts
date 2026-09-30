@@ -61,6 +61,7 @@ create table if not exists entries (
   repeat_end text,
   rank integer not null,
   done_rank integer,
+  archived_at text,
   constraint entries_placement check (
     (list_id is not null and placement_date is null and repeat is null)
     or (list_id is null and someday = false and placement_date is not null)
@@ -122,6 +123,7 @@ export async function migrate(db: Db): Promise<void> {
     await db.query(statement);
   }
   await db.query(`alter table entries add column if not exists list_id text`);
+  await db.query(`alter table entries add column if not exists archived_at text`);
   const accounts = await db.query<{ id: string }>(`select id from accounts`);
   for (const account of accounts.rows) {
     const existing = await db.query<{ id: string }>(

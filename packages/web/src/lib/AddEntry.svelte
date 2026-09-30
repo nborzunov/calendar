@@ -1,12 +1,22 @@
 <script lang="ts">
+  import PencilSimpleIcon from "phosphor-svelte/lib/PencilSimpleIcon";
   import { tick } from "svelte";
 
-  let { label, onAdd }: { label: string; onAdd: (title: string) => Promise<boolean> } = $props();
+  let {
+    label,
+    error = null,
+    onAdd,
+  }: {
+    label: string;
+    error?: string | null;
+    onAdd: (title: string) => Promise<boolean>;
+  } = $props();
+  const errorId = $props.id();
   let title = $state("");
   let field = $state<HTMLInputElement>();
 
   $effect(() => {
-    void tick().then(() => field?.focus());
+    void tick().then(() => field?.focus({ preventScroll: true }));
   });
 
   async function submit(event: SubmitEvent) {
@@ -19,7 +29,16 @@
 
 <form class="add-entry" onsubmit={submit}>
   <span class="add-mark" aria-hidden="true">
-    <svg viewBox="0 0 16 16"><path d="M2.7 13.3 4.5 10.1 11.6 3a1.15 1.15 0 0 1 1.6 1.6L6.1 11.7z" /><path d="M9.6 5 11.2 6.6" /></svg>
+    <PencilSimpleIcon size={16} />
   </span>
-  <input bind:this={field} type="text" aria-label={label} placeholder="Add an entry" bind:value={title} />
+  <input
+    bind:this={field}
+    type="text"
+    aria-label={label}
+    aria-invalid={error ? "true" : undefined}
+    aria-describedby={error ? errorId : undefined}
+    placeholder="Add an entry"
+    bind:value={title}
+  />
+  {#if error}<p id={errorId} class="status is-inline" role="status">{error}</p>{/if}
 </form>

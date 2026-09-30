@@ -3,7 +3,7 @@
   import type { Calendar } from "framework7/types";
   import { f7ready } from "framework7-svelte";
   import type { Month } from "./api";
-  import { DOT_COLOR, isoToLocalDate, localPartsToIso } from "./isoDate";
+  import { dotColor, isoToLocalDate, localPartsToIso } from "./isoDate";
 
   let {
     month,
@@ -30,7 +30,7 @@
         for (const color of cell.dots) {
           if (seen.has(color)) continue;
           seen.add(color);
-          events.push({ date: isoToLocalDate(cell.date), color: DOT_COLOR[color] ?? DOT_COLOR.none });
+          events.push({ date: isoToLocalDate(cell.date), color: dotColor(color) });
         }
       }
     }

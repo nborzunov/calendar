@@ -1,8 +1,11 @@
 <script lang="ts">
+  import DotsThreeVerticalIcon from "phosphor-svelte/lib/DotsThreeVerticalIcon";
+  import PlusIcon from "phosphor-svelte/lib/PlusIcon";
   import { tick } from "svelte";
   import { Actions, ActionsButton, ActionsGroup, Button } from "framework7-svelte";
   import type { Entry, TaskList } from "./api";
   import { pageSwipe } from "./pageSwipe";
+  import { prefersReducedMotion } from "./motion";
   import AddEntry from "./AddEntry.svelte";
   import EntryList from "./EntryList.svelte";
   import ReorderLists from "./ReorderLists.svelte";
@@ -25,6 +28,7 @@
     onArchiveEntry,
     onReorderLists,
     onFocused,
+    notice = null,
   }: {
     lists: TaskList[];
     days: { date: string; label: string }[];
@@ -43,6 +47,7 @@
     onArchiveEntry: (entry: Entry, placement: string) => void;
     onReorderLists: (ids: string[]) => void;
     onFocused: () => void;
+    notice?: { anchor: string; text: string } | null;
   } = $props();
 
   let rail = $state<HTMLDivElement | null>(null);
@@ -72,15 +77,21 @@
 
   function measurePager() {
     if (!rail || rail.clientWidth === 0 || rail.children.length === 0) return;
+    if (rail.scrollTop !== 0) rail.scrollTop = 0;
     const width = rail.clientWidth;
     const index = rail.scrollLeft / width;
     const left = Math.max(0, Math.min(rail.children.length - 1, Math.floor(index)));
     const right = Math.min(rail.children.length - 1, left + 1);
     const fraction = Math.min(1, Math.max(0, index - left));
+    rail.classList.toggle("is-linking", fraction > 0.02 && fraction < 0.98);
     const start = (rail.children[left] as HTMLElement).offsetHeight;
     const end = (rail.children[right] as HTMLElement).offsetHeight;
     if (start === 0 && end === 0) return;
     pagerHeight = Math.round(start + (end - start) * fraction);
+    if (!rail.classList.contains("is-measured") && rail.dataset.measured !== "1") {
+      rail.dataset.measured = "1";
+      requestAnimationFrame(() => rail?.classList.add("is-measured"));
+    }
   }
 
   function syncPage() {
@@ -94,21 +105,21 @@
   function scrollToPage(index: number, smooth: boolean) {
     if (!rail || rail.clientWidth === 0) return;
     const left = index * rail.clientWidth;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = prefersReducedMotion();
     if (!smooth || reduce) rail.scrollLeft = left;
     else rail.scrollTo({ left, behavior: "smooth" });
     page = index;
-    if (index === formIndex) void tick().then(() => nameField?.focus());
+    if (index === formIndex) void tick().then(() => nameField?.focus({ preventScroll: true }));
   }
 
   function settlePage() {
     syncPage();
-    if (page === formIndex) void tick().then(() => nameField?.focus());
+    if (page === formIndex) void tick().then(() => nameField?.focus({ preventScroll: true }));
   }
 
   $effect(() => {
     if (!editing) return;
-    void tick().then(() => renameField?.focus());
+    void tick().then(() => renameField?.focus({ preventScroll: true }));
   });
 
   $effect(() => {
@@ -116,7 +127,9 @@
     lists.length;
     if (!node) return;
     const observer = new ResizeObserver(() => measurePager());
-    for (const child of node.children) observer.observe(child);
+    for (const child of Array.from(node.children)) {
+      if (child instanceof Element) observer.observe(child);
+    }
     measurePager();
     return () => observer.disconnect();
   });
@@ -183,7 +196,7 @@
         aria-label="New list"
         aria-current={page === formIndex}
         onclick={() => scrollToPage(formIndex, true)}
-      >+</button>
+      ><PlusIcon size={18} aria-hidden="true" /></button>
     </div>
     <div
       class="h-pager"
@@ -225,9 +238,12 @@
                 aria-haspopup="menu"
                 aria-expanded={menuId === list.id}
                 onclick={() => openMenu(list.id)}
-              ><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18.5" r="1.6"/></svg></button>
+              ><DotsThreeVerticalIcon size={22} aria-hidden="true" /></button>
             {/if}
           </div>
+          {#if notice?.anchor === `list:${list.id}`}
+            <p class="status is-inline" role="status">{notice.text}</p>
+          {/if}
           <EntryList
             placement={placement(list.id)}
             entries={list.entries}
@@ -239,8 +255,13 @@
             onRename={onRenameEntry}
             onColor={onColor}
             onArchive={onArchiveEntry}
+            {notice}
           />
-          <AddEntry label={`Add an entry to ${list.name}`} onAdd={(title) => onAdd(list.id, title)} />
+          <AddEntry
+            label={`Add an entry to ${list.name}`}
+            error={notice?.anchor === `add:list:${list.id}` ? notice.text : null}
+            onAdd={(title) => onAdd(list.id, title)}
+          />
         </section>
       {/each}
       <section class="h-page">
@@ -249,7 +270,19 @@
         </div>
         <form class="stack" onsubmit={createList}>
           <label class="field-label" for="new-list-name">Name</label>
-          <input id="new-list-name" type="text" maxlength="40" autocomplete="off" bind:this={nameField} bind:value={creating} />
+          <input
+            id="new-list-name"
+            type="text"
+            maxlength="40"
+            autocomplete="off"
+            aria-invalid={notice?.anchor === "create-list" ? "true" : undefined}
+            aria-describedby={notice?.anchor === "create-list" ? "create-list-error" : undefined}
+            bind:this={nameField}
+            bind:value={creating}
+          />
+          {#if notice?.anchor === "create-list"}
+            <p id="create-list-error" class="status is-inline" role="status">{notice.text}</p>
+          {/if}
           <Button fill large round type="submit">Create list</Button>
         </form>
       </section>
@@ -261,6 +294,7 @@
 
 <Actions
   opened={menuList !== null}
+  animate={!prefersReducedMotion()}
   backdrop
   closeByBackdropClick
   closeOnEscape
@@ -300,5 +334,6 @@
     lists={lists.map((list) => ({ id: list.id, name: list.name }))}
     onSave={onReorderLists}
     onClose={() => (reordering = false)}
+    notice={notice?.anchor === "reorder-lists" ? notice.text : null}
   />
 {/if}
