@@ -84,11 +84,33 @@ test('archiving a list hides it until it is restored', async () => {
     ['Someday'],
   );
   assert.deepEqual(hidden.body.archived, [{ id: trips, name: 'Trips' }]);
+  const settings = await request(h.app, '/api/settings', { cookie: ada });
+  assert.deepEqual(settings.body.archived.lists, [{ id: trips, name: 'Trips' }]);
+  assert.deepEqual(settings.body.archived.entries, []);
   await request(h.app, `/api/lists/${trips}/restore`, { method: 'POST', cookie: ada });
   const restored = await week();
   const tripsList = restored.body.lists.find((list: { name: string }) => list.name === 'Trips');
   assert.deepEqual(titles(tripsList.entries), ['Lisbon']);
   assert.deepEqual(restored.body.archived, []);
+  const cleared = await request(h.app, '/api/settings', { cookie: ada });
+  assert.deepEqual(cleared.body.archived.lists, []);
+});
+
+test('archiving a list entry hides it until Settings restores it', async () => {
+  const groceries = (await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Groceries' } })).body.list.id as string;
+  const milk = await request(h.app, `/api/lists/${groceries}/entries`, { cookie: ada, body: { title: 'Milk' } });
+  const id = milk.body.entry.id as string;
+  const archived = await request(h.app, `/api/entries/${id}/archive`, { method: 'POST', cookie: ada });
+  assert.equal(archived.status, 200);
+  const hidden = await week();
+  const list = hidden.body.lists.find((item: { name: string }) => item.name === 'Groceries');
+  assert.deepEqual(titles(list.entries), []);
+  const settings = await request(h.app, '/api/settings', { cookie: ada });
+  assert.deepEqual(settings.body.archived.entries, [{ id, title: 'Milk', place: 'Groceries' }]);
+  await request(h.app, `/api/entries/${id}/restore`, { method: 'POST', cookie: ada });
+  const restored = await week();
+  const back = restored.body.lists.find((item: { name: string }) => item.name === 'Groceries');
+  assert.deepEqual(titles(back.entries), ['Milk']);
 });
 
 test('a list can be renamed, and a blank name is rejected', async () => {

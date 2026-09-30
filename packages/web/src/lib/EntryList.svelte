@@ -1,10 +1,12 @@
 <script lang="ts">
   import { COLORS } from "@calendar/domain";
+  import DotsSixVerticalIcon from "phosphor-svelte/lib/DotsSixVerticalIcon";
   import { onDestroy, tick } from "svelte";
   import { TRIGGERS, dragHandle, dragHandleZone, type DndEvent } from "svelte-dnd-action";
   import { Actions, ActionsButton, ActionsGroup, ActionsLabel } from "framework7-svelte";
   import type { Entry } from "./api";
   import { drag, packDrag, unpackDrag } from "./drag.svelte";
+  import { collapseReveal, flipMs, prefersReducedMotion } from "./motion";
 
   type DndItem = { id: string; entry: Entry; isDndShadowItem?: boolean };
 
@@ -19,6 +21,7 @@
     onRename,
     onColor,
     onArchive,
+    notice = null,
   }: {
     placement: string;
     entries: Entry[];
@@ -30,6 +33,7 @@
     onRename: (entry: Entry, placement: string, title: string) => Promise<boolean>;
     onColor: (entry: Entry, placement: string, color: string) => void;
     onArchive: (entry: Entry, placement: string) => void;
+    notice?: { anchor: string; text: string } | null;
   } = $props();
 
   let items = $state<DndItem[]>([]);
@@ -43,6 +47,7 @@
   let pressTimer = 0;
   let pressX = 0;
   let pressY = 0;
+  let pressingId = $state<string | null>(null);
   let suppressClick = false;
 
   const colorLabel: Record<string, string> = {
@@ -99,6 +104,7 @@
   }
 
   function openMenu(entry: Entry) {
+    pressingId = null;
     menu = entry;
     panel = "main";
     confirmArchive = false;
@@ -112,6 +118,7 @@
 
   function beginPress(event: PointerEvent, entry: Entry) {
     if (event.button !== 0) return;
+    pressingId = entry.id;
     pressX = event.clientX;
     pressY = event.clientY;
     window.clearTimeout(pressTimer);
@@ -127,12 +134,14 @@
     if (Math.hypot(event.clientX - pressX, event.clientY - pressY) > 8) {
       window.clearTimeout(pressTimer);
       pressTimer = 0;
+      pressingId = null;
     }
   }
 
   function endPress() {
     window.clearTimeout(pressTimer);
     pressTimer = 0;
+    pressingId = null;
   }
 
   function clickTitle(entry: Entry) {
@@ -162,7 +171,7 @@
 
   $effect(() => {
     if (!renameId) return;
-    void tick().then(() => renameField?.focus());
+    void tick().then(() => renameField?.focus({ preventScroll: true }));
   });
 </script>
 
@@ -170,7 +179,7 @@
   class="zone"
   use:dragHandleZone={{
     items,
-    flipDurationMs: 200,
+    flipDurationMs: flipMs(),
     type: "entry",
     morphDisabled: true,
     useCursorForDetection: true,
@@ -179,9 +188,12 @@
   onconsider={consider}
   onfinalize={finalize}
 >
+  {#if notice?.anchor === `place:${placement}`}
+    <p class="status is-inline" role="status">{notice.text}</p>
+  {/if}
   {#each items as item (item.id)}
     {#if item.entry}
-      <div class="entry" class:is-done={item.entry.done} class:is-shadow={item.isDndShadowItem} data-color={item.entry.color}>
+      <div class="entry" class:is-done={item.entry.done} class:is-shadow={item.isDndShadowItem} class:is-pressing={pressingId === item.entry.id} data-color={item.entry.color}>
         <input
           type="checkbox"
           aria-label={`Done ${item.entry.title}`}
@@ -206,6 +218,7 @@
           <button
             type="button"
             class="title"
+            class:is-pressing={pressingId === item.entry.id}
             onpointerdown={(event) => beginPress(event, item.entry)}
             onpointermove={movePress}
             onpointerup={endPress}
@@ -218,16 +231,12 @@
           >{item.entry.title}</button>
         {/if}
         <div class="handle" aria-label={`Move ${item.entry.title}`} use:dragHandle>
-          <svg viewBox="0 0 10 16" aria-hidden="true">
-            <circle cx="2.2" cy="2.2" r="1.45" />
-            <circle cx="7.8" cy="2.2" r="1.45" />
-            <circle cx="2.2" cy="8" r="1.45" />
-            <circle cx="7.8" cy="8" r="1.45" />
-            <circle cx="2.2" cy="13.8" r="1.45" />
-            <circle cx="7.8" cy="13.8" r="1.45" />
-          </svg>
+          <DotsSixVerticalIcon size={20} weight="bold" aria-hidden="true" />
         </div>
       </div>
+      {#if notice?.anchor === `entry:${item.entry.id}`}
+        <p class="status is-inline" role="status">{notice.text}</p>
+      {/if}
     {:else}
       <div class="entry is-shadow"></div>
     {/if}
@@ -235,13 +244,18 @@
 </div>
 
 {#if doneEntries.length > 0}
+  {#if !showDone && doneEntries.some((entry) => notice?.anchor === `entry:${entry.id}`)}
+    <p class="status is-inline" role="status">{notice?.text}</p>
+  {/if}
   <button type="button" class="done-toggle" aria-expanded={showDone} onclick={() => (showDone = !showDone)}>
     {doneEntries.length} done
   </button>
   {#if showDone}
+    <div class="reveal" out:collapseReveal>
+      <div class="reveal-clip">
     <div class="done-list">
       {#each doneEntries as entry (entry.id)}
-        <div class="entry is-done" data-color={entry.color}>
+        <div class="entry is-done" class:is-pressing={pressingId === entry.id} data-color={entry.color}>
           <input
             type="checkbox"
             aria-label={`Done ${entry.title}`}
@@ -251,6 +265,7 @@
           <button
             type="button"
             class="title"
+            class:is-pressing={pressingId === entry.id}
             onpointerdown={(event) => beginPress(event, entry)}
             onpointermove={movePress}
             onpointerup={endPress}
@@ -262,13 +277,19 @@
             onclick={() => clickTitle(entry)}
           >{entry.title}</button>
         </div>
+        {#if notice?.anchor === `entry:${entry.id}`}
+          <p class="status is-inline" role="status">{notice.text}</p>
+        {/if}
       {/each}
+    </div>
+      </div>
     </div>
   {/if}
 {/if}
 
 <Actions
   opened={menu !== null}
+  animate={!prefersReducedMotion()}
   backdrop
   closeByBackdropClick
   closeOnEscape
@@ -294,6 +315,9 @@
       </ActionsGroup>
     {:else}
       <ActionsGroup>
+        {#if notice?.anchor === `entry:${menu.id}`}
+          <p class="status is-inline" role="status">{notice.text}</p>
+        {/if}
         <div class="menu-colors" role="group" aria-label="Color">
           {#each COLORS as value (value)}
             <button

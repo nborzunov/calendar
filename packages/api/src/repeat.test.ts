@@ -297,9 +297,42 @@ test('reordering a day does not reorder the other days of a repeat', async () =>
   );
 });
 
-test('deleting a one-off removes it', async () => {
+test('archiving a one-off hides it until Settings restores it', async () => {
+  const errand = await add('2026-09-28', 'Errand');
+  const archived = await request(h.app, `/api/entries/${errand}/archive`, { method: 'POST', cookie: ada });
+  assert.equal(archived.status, 200);
+  assert.deepEqual(await day('2026-09-28'), []);
+  const settings = await request(h.app, '/api/settings', { cookie: ada });
+  assert.deepEqual(settings.body.archived.entries, [{ id: errand, title: 'Errand', place: 'Mon 28 Sep' }]);
+  const restored = await request(h.app, `/api/entries/${errand}/restore`, { method: 'POST', cookie: ada });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(
+    (await day('2026-09-28')).map((entry) => entry.title),
+    ['Errand'],
+  );
+  const after = await request(h.app, '/api/settings', { cookie: ada });
+  assert.deepEqual(after.body.archived.entries, []);
+});
+
+test('archiving a repeat hides every day until Settings restores it', async () => {
+  const habit = await add('2026-09-28', 'Habit');
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  const archived = await request(h.app, `/api/entries/${habit}/archive`, { method: 'POST', cookie: ada });
+  assert.equal(archived.status, 200);
+  assert.deepEqual(named(await day('2026-09-28'), 'Habit'), []);
+  assert.deepEqual(named(await day('2026-09-30'), 'Habit'), []);
+  const settings = await request(h.app, '/api/settings', { cookie: ada });
+  assert.deepEqual(settings.body.archived.entries, [{ id: habit, title: 'Habit', place: 'Daily, from Mon 28 Sep' }]);
+  await request(h.app, `/api/entries/${habit}/restore`, { method: 'POST', cookie: ada });
+  assert.equal(named(await day('2026-09-28'), 'Habit')[0]?.repeat, 'daily');
+  assert.equal(named(await day('2026-09-30'), 'Habit')[0]?.repeat, 'daily');
+});
+
+test('deleting a one-off archives it', async () => {
   const errand = await add('2026-09-28', 'Errand');
   const removed = await request(h.app, `/api/entries/${errand}`, { method: 'DELETE', cookie: ada });
   assert.equal(removed.status, 200);
   assert.deepEqual(await day('2026-09-28'), []);
+  const settings = await request(h.app, '/api/settings', { cookie: ada });
+  assert.deepEqual(settings.body.archived.entries, [{ id: errand, title: 'Errand', place: 'Mon 28 Sep' }]);
 });

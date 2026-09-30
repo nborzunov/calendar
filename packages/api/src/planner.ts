@@ -12,6 +12,7 @@ import {
   entryOnDate,
   mondayOf,
   monthOf,
+  weekday,
   projectDate,
   projectList,
   projectSomeday,
@@ -65,7 +66,7 @@ function normalizeEntry(row: StoredEntry): StoredEntry {
 async function loadEntries(sql: Sql, accountId: string): Promise<StoredEntry[]> {
   const result = await sql.query<StoredEntry>(
     `select id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank
-     from entries where account_id = $1`,
+     from entries where account_id = $1 and archived_at is null`,
     [accountId],
   );
   return result.rows.map(normalizeEntry);
@@ -74,7 +75,7 @@ async function loadEntries(sql: Sql, accountId: string): Promise<StoredEntry[]> 
 async function loadEntry(sql: Sql, accountId: string, entryId: string): Promise<StoredEntry | null> {
   const result = await sql.query<StoredEntry>(
     `select id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank
-     from entries where account_id = $1 and id = $2`,
+     from entries where account_id = $1 and id = $2 and archived_at is null`,
     [accountId, entryId],
   );
   const row = result.rows[0];
@@ -406,25 +407,88 @@ export async function moveEntry(
   });
 }
 
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function dayStamp(iso: string): string {
+  const month = Number(iso.slice(5, 7));
+  const day = Number(iso.slice(8));
+  return `${WEEKDAYS[weekday(iso) - 1]} ${day} ${MONTHS[month - 1]}`;
+}
+
+function archivedPlace(
+  entry: { placement_date: string | null; list_id: string | null; repeat: string | null },
+  lists: TaskList[],
+): string {
+  if (entry.list_id) return lists.find((list) => list.id === entry.list_id)?.name ?? 'List';
+  const when = entry.placement_date ? dayStamp(entry.placement_date) : '';
+  if (entry.repeat === 'daily') return when ? `Daily, from ${when}` : 'Daily';
+  if (entry.repeat === 'weekdays') return when ? `Weekdays, from ${when}` : 'Weekdays';
+  if (entry.repeat === 'weekly') return when ? `Weekly, ${when}` : 'Weekly';
+  return when;
+}
+
+async function hideEntry(sql: Sql, accountId: string, entryId: string, now: Date): Promise<void> {
+  await sql.query(
+    `update entries set archived_at = coalesce(archived_at, $1) where id = $2 and account_id = $3`,
+    [now.toISOString(), entryId, accountId],
+  );
+}
+
+export async function archiveEntry(
+  db: Db,
+  accountId: string,
+  entryId: string,
+  now: Date,
+): Promise<{ ok: true } | { error: 'not-found' }> {
+  return db.transaction(async (sql) => {
+    await lockAccount(sql, accountId);
+    const found = await sql.query<{ id: string }>(`select id from entries where account_id = $1 and id = $2`, [
+      accountId,
+      entryId,
+    ]);
+    if (!found.rows[0]) return { error: 'not-found' };
+    await hideEntry(sql, accountId, entryId, now);
+    return { ok: true as const };
+  });
+}
+
+export async function restoreEntry(
+  db: Db,
+  accountId: string,
+  entryId: string,
+): Promise<{ ok: true } | { error: 'not-found' }> {
+  return db.transaction(async (sql) => {
+    await lockAccount(sql, accountId);
+    const found = await sql.query<{ id: string }>(`select id from entries where account_id = $1 and id = $2`, [
+      accountId,
+      entryId,
+    ]);
+    if (!found.rows[0]) return { error: 'not-found' };
+    await sql.query(`update entries set archived_at = null where id = $1 and account_id = $2`, [entryId, accountId]);
+    return { ok: true as const };
+  });
+}
+
 export async function deleteEntry(
   db: Db,
   accountId: string,
   entryId: string,
   on: string | null,
-): Promise<{ ok: true } | { error: 'not-found' | 'needs-on' | 'invalid-date' }> {
+  now: Date,
+): Promise<{ ok: true } | { error: 'not-found' | 'invalid-date' }> {
   return db.transaction(async (sql) => {
     await lockAccount(sql, accountId);
     const entry = await loadEntry(sql, accountId, entryId);
     if (!entry) return { error: 'not-found' };
-    if (!entry.repeat) {
-      await sql.query(`delete from entries where id = $1 and account_id = $2`, [entry.id, accountId]);
+    if (entry.repeat && on) {
+      if (!isIsoDate(on)) return { error: 'invalid-date' };
+      const overrides = await loadOverrides(sql, accountId);
+      if (!entryOnDate(entry, on, overrides)) return { error: 'not-found' };
+      await writeOverride(sql, entry.id, on, { skipped: true });
       return { ok: true as const };
     }
-    if (!on) return { error: 'needs-on' };
-    if (!isIsoDate(on)) return { error: 'invalid-date' };
-    const overrides = await loadOverrides(sql, accountId);
-    if (!entryOnDate(entry, on, overrides)) return { error: 'not-found' };
-    await writeOverride(sql, entry.id, on, { skipped: true });
+    await hideEntry(sql, accountId, entry.id, now);
     return { ok: true as const };
   });
 }
@@ -484,10 +548,49 @@ export async function readWeek(db: Db, accountId: string, requested: string | nu
   };
 }
 
-export async function readSettings(db: Db, accountId: string): Promise<{ carry: Carry }> {
+export async function readSettings(
+  db: Db,
+  accountId: string,
+): Promise<{
+  carry: Carry;
+  archived: {
+    lists: { id: string; name: string }[];
+    entries: { id: string; title: string; place: string }[];
+  };
+}> {
   const result = await db.query<{ carry: string }>(`select carry from accounts where id = $1`, [accountId]);
   const carry = result.rows[0]?.carry;
-  return { carry: carry === 'next-day' || carry === 'someday' ? carry : 'leave' };
+  const lists = await loadLists(db, accountId);
+  const archivedLists = lists
+    .filter((list) => list.archived_at)
+    .sort((left, right) => (right.archived_at ?? '').localeCompare(left.archived_at ?? '') || left.id.localeCompare(right.id));
+  const archivedListIds = new Set(archivedLists.map((list) => list.id));
+  const stored = await db.query<{
+    id: string;
+    title: string;
+    placement_date: string | null;
+    list_id: string | null;
+    repeat: string | null;
+    archived_at: string;
+  }>(
+    `select id, title, placement_date, list_id, repeat, archived_at
+     from entries where account_id = $1 and archived_at is not null
+     order by archived_at desc, id asc`,
+    [accountId],
+  );
+  return {
+    carry: carry === 'next-day' || carry === 'someday' ? carry : 'leave',
+    archived: {
+      lists: archivedLists.map((list) => ({ id: list.id, name: list.name })),
+      entries: stored.rows
+        .filter((entry) => !entry.list_id || !archivedListIds.has(entry.list_id))
+        .map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          place: archivedPlace(entry, lists),
+        })),
+    },
+  };
 }
 
 export async function updateSettings(

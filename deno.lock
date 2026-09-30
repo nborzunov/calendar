@@ -7,6 +7,7 @@
     "npm:framework7-svelte@^9.2.0": "9.2.0",
     "npm:framework7@^9.2.0": "9.2.0",
     "npm:pg@*": "8.23.0",
+    "npm:phosphor-svelte@^3.1.0": "3.1.0_svelte@5.57.1_vite@7.3.6",
     "npm:svelte-check@^4.7.6": "4.7.6_svelte@5.57.1_typescript@5.9.3",
     "npm:svelte-dnd-action@~0.9.79": "0.9.79_svelte@5.57.1",
     "npm:svelte@^5.57.1": "5.57.1",
@@ -1025,7 +1026,7 @@
       "integrity": "sha512-MfPp06CjRLfXQ3wY0R8vJDYBy/MvVcc9OulEfR0B8Iv9ko+GCNaRZ+EpJYFl27LhKsZK0o420sYCRHCjfCgeUg==",
       "dependencies": [
         "@types/estree",
-        "estree-walker",
+        "estree-walker@2.0.2",
         "picomatch",
         "rollup"
       ],
@@ -1604,6 +1605,12 @@
     "estree-walker@2.0.2": {
       "integrity": "sha512-Rfkk/Mp/DL7JVje3u18FxFujQlTNR2q6QfMSMB7AvCBx91NGj/ba3kCfza0f6dVDbw7YlRf/nDrn7pQrCCyQ/w=="
     },
+    "estree-walker@3.0.3": {
+      "integrity": "sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g==",
+      "dependencies": [
+        "@types/estree"
+      ]
+    },
     "esutils@2.0.3": {
       "integrity": "sha512-kVscqXk4OCp68SZ0dkgEKVi6/8ij300KBWTJq32P/dYeWTSwK41WyTxalN1eRmA5Z9UU/LX9D7FWSmV9SAYx6g=="
     },
@@ -2162,6 +2169,18 @@
       "integrity": "sha512-FdW9r/jQZhSeohs1Z3sI1yxFQNFvMcnmfuj4WBMUTxOrAyLMaTcE1aAMBiTlbMNaXvBCQuVi0R7hd8udDSP7ug==",
       "dependencies": [
         "split2"
+      ]
+    },
+    "phosphor-svelte@3.1.0_svelte@5.57.1_vite@7.3.6": {
+      "integrity": "sha512-nldtxx+XCgNREvrb7O5xgDsefytXpSkPTx8Rnu3f2qQCUZLDV1rLxYSd2Jcwckuo9lZB1qKMqGR17P4UDC0PrA==",
+      "dependencies": [
+        "estree-walker@3.0.3",
+        "magic-string",
+        "svelte",
+        "vite"
+      ],
+      "optionalPeers": [
+        "vite"
       ]
     },
     "picocolors@1.1.1": {
@@ -2936,6 +2955,7 @@
             "npm:@sveltejs/vite-plugin-svelte@^6.2.4",
             "npm:framework7-svelte@^9.2.0",
             "npm:framework7@^9.2.0",
+            "npm:phosphor-svelte@^3.1.0",
             "npm:svelte-check@^4.7.6",
             "npm:svelte-dnd-action@~0.9.79",
             "npm:svelte@^5.57.1",

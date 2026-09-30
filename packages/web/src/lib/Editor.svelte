@@ -14,6 +14,7 @@
     Sheet,
   } from "framework7-svelte";
   import { untrack } from "svelte";
+  import { prefersReducedMotion } from "./motion";
   import type { Entry } from "./api";
 
   let {
@@ -23,8 +24,9 @@
     lists,
     onSave,
     onMove,
-    onDelete,
+    onArchive,
     onClose,
+    notice = null,
   }: {
     entry: Entry;
     placement: string;
@@ -32,14 +34,15 @@
     lists: { id: string; name: string }[];
     onSave: (body: Record<string, unknown>) => void;
     onMove: (to: string) => void;
-    onDelete: () => void;
+    onArchive: () => void;
     onClose: () => void;
+    notice?: string | null;
   } = $props();
 
   let title = $state(untrack(() => entry.title));
   let color = $state(untrack(() => entry.color));
   let repeat = $state(untrack(() => entry.repeat));
-  let confirmDelete = $state(false);
+  let confirmArchive = $state(false);
 
   const colorLabel: Record<string, string> = {
     none: "None",
@@ -80,6 +83,7 @@
           text: "Save for this day, or for this day and the future.",
           verticalButtons: true,
           destroyOnClose: true,
+          animate: !prefersReducedMotion(),
           buttons: [
             { text: "This day", strong: true, onClick: () => save("day") },
             { text: "This day and the future", onClick: () => save("future") },
@@ -98,6 +102,7 @@
 <Sheet
   class="editor-sheet"
   opened
+  animate={!prefersReducedMotion()}
   backdrop
   swipeToClose
   swipeHandler=".editor-grabber"
@@ -167,10 +172,11 @@
       </List>
     {/if}
     <List inset>
-      <ListButton color="red" onClick={() => (confirmDelete ? onDelete() : (confirmDelete = true))}>
-        {confirmDelete ? "Delete this entry" : "Delete"}
+      <ListButton color="red" onClick={() => (confirmArchive ? onArchive() : (confirmArchive = true))}>
+        {confirmArchive ? "Archive this entry" : "Archive"}
       </ListButton>
     </List>
+    {#if notice}<p class="status is-inline" role="status">{notice}</p>{/if}
     <div class="editor-save">
       <Button fill large round onClick={() => save(null)}>Save</Button>
     </div>
