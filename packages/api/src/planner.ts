@@ -227,7 +227,33 @@ export async function restoreTaskList(
     await lockAccount(sql, accountId);
     const list = await loadList(sql, accountId, listId);
     if (!list) return { error: 'not-found' };
-    await sql.query(`update lists set archived_at = null where id = $1 and account_id = $2`, [listId, accountId]);
+    const lists = await loadLists(sql, accountId);
+    const rank = lists.reduce((max, list) => Math.max(max, list.rank), 0) + 1;
+    await sql.query(`update lists set archived_at = null, rank = $1 where id = $2 and account_id = $3`, [
+      rank,
+      listId,
+      accountId,
+    ]);
+    return { ok: true as const };
+  });
+}
+
+export async function reorderTaskLists(
+  db: Db,
+  accountId: string,
+  idsInput: unknown,
+): Promise<{ ok: true } | { error: 'invalid-order' }> {
+  if (!Array.isArray(idsInput) || idsInput.some((id) => typeof id !== 'string')) return { error: 'invalid-order' };
+  const ids = idsInput as string[];
+  return db.transaction(async (sql) => {
+    await lockAccount(sql, accountId);
+    const active = (await loadLists(sql, accountId)).filter((list) => !list.archived_at);
+    const activeIds = new Set(active.map((list) => list.id));
+    const same = ids.length === active.length && new Set(ids).size === ids.length && ids.every((id) => activeIds.has(id));
+    if (!same) return { error: 'invalid-order' };
+    for (let index = 0; index < ids.length; index += 1) {
+      await sql.query(`update lists set rank = $1 where id = $2 and account_id = $3`, [index + 1, ids[index], accountId]);
+    }
     return { ok: true as const };
   });
 }

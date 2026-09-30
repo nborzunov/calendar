@@ -17,6 +17,7 @@ import {
   readWeek,
   renameTaskList,
   reorderLines,
+  reorderTaskLists,
   restoreTaskList,
   runCarry,
   updateSettings,
@@ -96,6 +97,14 @@ export async function createApp(options: {
     const body = await readBody(c);
     const result = await createLine(options.db, account.id, { date: c.req.param('date') }, body?.title);
     return lineResult(c, result, 201);
+  });
+
+  app.post('/api/lists/order', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await reorderTaskLists(options.db, account.id, body?.ids);
+    return lineResult(c, result, 200);
   });
 
   app.post('/api/lists', async (c) => {

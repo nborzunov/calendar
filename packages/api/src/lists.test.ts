@@ -102,6 +102,22 @@ test('a list can be renamed, and a blank name is rejected', async () => {
   assert.equal(view.body.lists.some((list: { name: string }) => list.name === 'Out'), true);
 });
 
+test('active lists can be reordered', async () => {
+  const groceries = (await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Groceries' } })).body.list.id as string;
+  const errands = (await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Errands' } })).body.list.id as string;
+  const before = await week();
+  const someday = before.body.lists.find((list: { name: string }) => list.name === 'Someday').id as string;
+  const rejected = await request(h.app, '/api/lists/order', { cookie: ada, body: { ids: [errands, someday] } });
+  assert.equal(rejected.status, 400);
+  const ordered = await request(h.app, '/api/lists/order', { cookie: ada, body: { ids: [errands, someday, groceries] } });
+  assert.equal(ordered.status, 200);
+  const after = await week();
+  assert.deepEqual(
+    after.body.lists.map((list: { name: string }) => list.name),
+    ['Errands', 'Someday', 'Groceries'],
+  );
+});
+
 test('moving onto an archived list is rejected', async () => {
   const created = await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Trips' } });
   const trips = created.body.list.id as string;

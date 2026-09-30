@@ -8,6 +8,7 @@
   import LineList from "./lib/LineList.svelte";
   import ListRail from "./lib/ListRail.svelte";
   import Pager from "./lib/Pager.svelte";
+  import { pageSwipe } from "./lib/pageSwipe";
   import { api, ApiError, message, type Day, type Line, type Month, type Week } from "./lib/api";
   import { drag } from "./lib/drag.svelte";
 
@@ -34,6 +35,8 @@
   let expanded = $state<Record<string, boolean>>({});
   let typing = $state(false);
   let weekScroll = $state<HTMLElement | null>(null);
+  let weekPager = $state<HTMLDivElement | null>(null);
+  let monthPager = $state<HTMLDivElement | null>(null);
   let alignedWeek = "";
 
   const route = $derived.by(() => {
@@ -115,8 +118,12 @@
     try {
       if (editor) return;
       if (route.screen === "settings") {
-        const settings = await api<{ carry: string }>("/api/settings");
+        const [settings, current] = await Promise.all([
+          api<{ carry: string }>("/api/settings"),
+          api<Week>("/api/week"),
+        ]);
         carry = settings.carry;
+        week = current;
       } else if (route.screen === "day") {
         const date = route.arg || (await api<Week>("/api/week")).today;
         if (!route.arg) {
@@ -282,9 +289,52 @@
     }
   }
 
+  async function patchLine(line: Line, placement: string, fields: Record<string, unknown>) {
+    const body = { ...fields };
+    if (!onList(placement)) {
+      body.on = placement;
+      if (line.repeat !== "none") body.scope = "day";
+    }
+    try {
+      await api(`/api/lines/${line.id}`, { method: "PATCH", body });
+      errorText = "";
+      await load();
+      return true;
+    } catch (error) {
+      await fail(error);
+      return false;
+    }
+  }
+
+  function archiveLine(line: Line, placement: string) {
+    const path = line.repeat === "none" || onList(placement)
+      ? `/api/lines/${line.id}`
+      : `/api/lines/${line.id}?on=${placement}`;
+    void (async () => {
+      try {
+        await api(path, { method: "DELETE" });
+        if (editor?.line.id === line.id) editor = null;
+        errorText = "";
+        await load();
+      } catch (error) {
+        await fail(error);
+      }
+    })();
+  }
+
   async function archiveList(listId: string) {
     try {
       await api(`/api/lists/${listId}/archive`, { method: "POST" });
+      errorText = "";
+      await load();
+    } catch (error) {
+      await fail(error);
+    }
+  }
+
+  async function reorderLists(ids: string[]) {
+    try {
+      await api("/api/lists/order", { body: { ids } });
       errorText = "";
       await load();
     } catch (error) {
@@ -567,6 +617,28 @@
             </label>
           {/each}
         </fieldset>
+        {#if week}
+          <h2 class="settings-label">Lists</h2>
+          <div class="list-admin">
+            {#each week.lists as list (list.id)}
+              <div class="list-admin-row">
+                <span>{list.name}</span>
+                <button type="button" onclick={() => archiveList(list.id)}>Archive</button>
+              </div>
+            {/each}
+          </div>
+          {#if week.archived.length > 0}
+            <h2 class="settings-label">Archived</h2>
+            <div class="list-admin">
+              {#each week.archived as list (list.id)}
+                <div class="list-admin-row">
+                  <span>{list.name}</span>
+                  <button type="button" onclick={() => restoreList(list.id)}>Restore</button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        {/if}
         <button class="text-button" type="button" style="margin-top: 18px" onclick={signOut}>Sign out</button>
       </section>
     {:else if route.screen === "day" && day}
@@ -579,7 +651,7 @@
           <button type="button" class="step" aria-label="Next day" onclick={() => shiftDay(1)}>›</button>
         </div>
         <div class="day-list panel">
-          <LineList placement={day.date} lines={day.lines} onToggle={(item, done) => { const date = day?.date; if (date) toggle(item, date, done); }} onOpen={open} onReorder={reorder} onMove={moveBetween} />
+          <LineList placement={day.date} lines={day.lines} days={dayChoices(day.date)} onToggle={(item, done) => { const date = day?.date; if (date) toggle(item, date, done); }} onOpen={open} onReorder={reorder} onMove={moveBetween} onRename={(item, place, title) => patchLine(item, place, { title })} onColor={(item, place, color) => { void patchLine(item, place, { color }); }} onArchive={archiveLine} />
           <form class="add-line" onsubmit={(event) => { event.preventDefault(); if (day) addLine(`/api/days/${day.date}/lines`, draftTitle); }}>
             <input type="text" aria-label="Add a line" placeholder="Add a line" bind:value={draftTitle} />
           </form>
@@ -587,14 +659,14 @@
       </section>
     {:else if route.screen === "month" && month}
       <section class="screen">
-        <div class="top">
+        <div class="top" use:pageSwipe={{ enabled: !drag.active, mode: "center", target: monthPager }}>
           <button type="button" class="step" aria-label="Previous month" onclick={() => shiftMonthView(-1)}>‹</button>
           <div class="heading">
             <h1>{monthLabel(`${month.year}-${String(month.month).padStart(2, "0")}-01`)}</h1>
           </div>
           <button type="button" class="step" aria-label="Next month" onclick={() => shiftMonthView(1)}>›</button>
         </div>
-        <Pager token={`${month.year}-${month.month}`} label="Months" locked={drag.active} onStep={(delta) => shiftMonthView(delta)}>
+        <Pager bind:scroller={monthPager} token={`${month.year}-${month.month}`} label="Months" locked={drag.active} onStep={(delta) => shiftMonthView(delta)}>
           {#each [monthPrev, month, monthNext] as view, index (`${view?.year ?? "x"}-${view?.month ?? index}-${index}`)}
             <div class="h-page" class:is-current={index === 1}>
               {#if view}
@@ -626,7 +698,7 @@
       </section>
     {:else if week}
       <section class="week-screen" bind:this={weekScroll}>
-        <div class="top">
+        <div class="top" use:pageSwipe={{ enabled: !drag.active, mode: "center", target: weekPager }}>
           <button type="button" class="step" aria-label="Previous week" onclick={() => shiftWeek(-1)}>‹</button>
           <div class="heading">
             <h1>{Number(week.start.slice(8))}-{Number(addDays(week.start, 6).slice(8))}</h1>
@@ -681,7 +753,7 @@
                   >+</button>
                 </div>
                 {#if isOpen}
-                  <LineList placement={column.date} lines={column.lines} onToggle={(item, done) => toggle(item, column.date, done)} onOpen={open} onReorder={reorder} onMove={moveBetween} />
+                  <LineList placement={column.date} lines={column.lines} days={dayChoices(column.date)} onToggle={(item, done) => toggle(item, column.date, done)} onOpen={open} onReorder={reorder} onMove={moveBetween} onRename={(item, place, title) => patchLine(item, place, { title })} onColor={(item, place, color) => { void patchLine(item, place, { color }); }} onArchive={archiveLine} />
                   {#if adding[column.date]}
                     <AddLine label={`New line on ${dayName(column.date)} ${Number(column.date.slice(8))}`} onAdd={(title) => addLine(`/api/days/${column.date}/lines`, title)} />
                   {/if}
@@ -692,7 +764,7 @@
             {/each}
           </div>
         {/snippet}
-        <Pager token={week.start} label="Weeks" locked={drag.active} onStep={(delta) => shiftWeek(delta)}>
+        <Pager bind:scroller={weekPager} token={week.start} label="Weeks" locked={drag.active} onStep={(delta) => shiftWeek(delta)}>
           {#each [weekPrev, week, weekNext] as view, index (`${view?.start ?? "x"}-${index}`)}
             <div class="h-page" class:is-current={index === 1}>
               {#if view}
@@ -703,7 +775,7 @@
         </Pager>
         <ListRail
           lists={week.lists}
-          archived={week.archived}
+          days={dayChoices(week.start)}
           locked={drag.active}
           focusId={focusListId}
           onToggle={toggle}
@@ -713,8 +785,11 @@
           onAdd={(listId, title) => addLine(`/api/lists/${listId}/lines`, title)}
           onCreate={createList}
           onRename={renameList}
+          onRenameLine={(item, place, title) => patchLine(item, place, { title })}
+          onColor={(item, place, color) => { void patchLine(item, place, { color }); }}
           onArchive={archiveList}
-          onRestore={restoreList}
+          onArchiveLine={archiveLine}
+          onReorderLists={reorderLists}
           onFocused={() => (focusListId = null)}
         />
       </section>
