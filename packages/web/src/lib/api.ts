@@ -1,6 +1,6 @@
 import type { Repeat } from "@calendar/domain";
 
-export type Line = {
+export type Entry = {
   id: string;
   title: string;
   color: string;
@@ -11,14 +11,14 @@ export type Line = {
 export type TaskList = {
   id: string;
   name: string;
-  lines: Line[];
+  entries: Entry[];
 };
 
 export type Week = {
   today: string;
   start: string;
-  days: { date: string; lines: Line[] }[];
-  someday: Line[];
+  days: { date: string; entries: Entry[] }[];
+  someday: Entry[];
   lists: TaskList[];
   archived: { id: string; name: string }[];
 };
@@ -26,7 +26,7 @@ export type Week = {
 export type Day = {
   date: string;
   today: string;
-  lines: Line[];
+  entries: Entry[];
 };
 
 export type Month = {
@@ -73,7 +73,7 @@ export function message(error: unknown): string {
   if (code === "invalid-email") return "Enter a valid email address.";
   if (code === "too-soon") return "Wait a minute before requesting another code.";
   if (code === "invalid-code") return "That code didn't work.";
-  if (code === "empty-title") return "A line needs a title.";
+  if (code === "empty-title") return "An entry needs a title.";
   if (code === "empty-name") return "A list needs a name.";
   if (code === "invalid-name") return "Use a shorter name.";
   return "Not saved.";

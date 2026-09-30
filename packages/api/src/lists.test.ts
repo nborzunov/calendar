@@ -13,7 +13,7 @@ before(async () => {
 beforeEach(async () => {
   h.clock.set(MONDAY_NOON);
   await h.db.query('delete from occurrence_overrides');
-  await h.db.query('delete from lines');
+  await h.db.query('delete from entries');
   await h.db.query('delete from lists');
 });
 
@@ -21,8 +21,8 @@ after(async () => {
   await h.db.close();
 });
 
-function titles(lines: { title: string }[]): string[] {
-  return lines.map((line) => line.title);
+function titles(entries: { title: string }[]): string[] {
+  return entries.map((entry) => entry.title);
 }
 
 async function week() {
@@ -36,46 +36,46 @@ test('a week starts with one Someday list', async () => {
     view.body.lists.map((list: { name: string }) => list.name),
     ['Someday'],
   );
-  assert.deepEqual(view.body.lists[0].lines, []);
+  assert.deepEqual(view.body.lists[0].entries, []);
   assert.deepEqual(view.body.archived, []);
   assert.deepEqual(view.body.someday, []);
 });
 
-test('lines stay on the list they were added to', async () => {
+test('entries stay on the list they were added to', async () => {
   const created = await request(h.app, '/api/lists', { cookie: ada, body: { name: '  Groceries  ' } });
   assert.equal(created.status, 201);
   const groceries = created.body.list.id as string;
-  await request(h.app, `/api/lists/${groceries}/lines`, { cookie: ada, body: { title: 'Milk' } });
-  await request(h.app, '/api/someday/lines', { cookie: ada, body: { title: 'Learn to sail' } });
+  await request(h.app, `/api/lists/${groceries}/entries`, { cookie: ada, body: { title: 'Milk' } });
+  await request(h.app, '/api/someday/entries', { cookie: ada, body: { title: 'Learn to sail' } });
   const view = await week();
-  const byName = Object.fromEntries(view.body.lists.map((list: { name: string; lines: { title: string }[] }) => [list.name, titles(list.lines)]));
+  const byName = Object.fromEntries(view.body.lists.map((list: { name: string; entries: { title: string }[] }) => [list.name, titles(list.entries)]));
   assert.deepEqual(byName, { Someday: ['Learn to sail'], Groceries: ['Milk'] });
   assert.deepEqual(titles(view.body.someday), ['Learn to sail']);
   assert.deepEqual(
-    view.body.days.flatMap((day: { lines: { title: string }[] }) => titles(day.lines)),
+    view.body.days.flatMap((day: { entries: { title: string }[] }) => titles(day.entries)),
     [],
   );
 });
 
-test('a line can move between lists or onto a weekday', async () => {
+test('an entry can move between lists or onto a weekday', async () => {
   const groceries = (await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Groceries' } })).body.list.id as string;
   const errands = (await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Errands' } })).body.list.id as string;
-  const milk = await request(h.app, `/api/lists/${groceries}/lines`, { cookie: ada, body: { title: 'Milk' } });
-  const stamps = await request(h.app, `/api/lists/${errands}/lines`, { cookie: ada, body: { title: 'Stamps' } });
-  await request(h.app, `/api/lines/${milk.body.line.id}/move`, { cookie: ada, body: { to: errands } });
-  await request(h.app, `/api/lines/${stamps.body.line.id}/move`, { cookie: ada, body: { to: '2026-09-30' } });
+  const milk = await request(h.app, `/api/lists/${groceries}/entries`, { cookie: ada, body: { title: 'Milk' } });
+  const stamps = await request(h.app, `/api/lists/${errands}/entries`, { cookie: ada, body: { title: 'Stamps' } });
+  await request(h.app, `/api/entries/${milk.body.entry.id}/move`, { cookie: ada, body: { to: errands } });
+  await request(h.app, `/api/entries/${stamps.body.entry.id}/move`, { cookie: ada, body: { to: '2026-09-30' } });
   const view = await week();
-  const byName = Object.fromEntries(view.body.lists.map((list: { name: string; lines: { title: string }[] }) => [list.name, titles(list.lines)]));
+  const byName = Object.fromEntries(view.body.lists.map((list: { name: string; entries: { title: string }[] }) => [list.name, titles(list.entries)]));
   assert.deepEqual(byName.Groceries, []);
   assert.deepEqual(byName.Errands, ['Milk']);
-  assert.deepEqual(titles(view.body.days[2].lines), ['Stamps']);
+  assert.deepEqual(titles(view.body.days[2].entries), ['Stamps']);
   assert.equal(view.body.days[2].date, '2026-09-30');
 });
 
 test('archiving a list hides it until it is restored', async () => {
   const created = await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Trips' } });
   const trips = created.body.list.id as string;
-  await request(h.app, `/api/lists/${trips}/lines`, { cookie: ada, body: { title: 'Lisbon' } });
+  await request(h.app, `/api/lists/${trips}/entries`, { cookie: ada, body: { title: 'Lisbon' } });
   const archived = await request(h.app, `/api/lists/${trips}/archive`, { method: 'POST', cookie: ada });
   assert.equal(archived.status, 200);
   const hidden = await week();
@@ -87,7 +87,7 @@ test('archiving a list hides it until it is restored', async () => {
   await request(h.app, `/api/lists/${trips}/restore`, { method: 'POST', cookie: ada });
   const restored = await week();
   const tripsList = restored.body.lists.find((list: { name: string }) => list.name === 'Trips');
-  assert.deepEqual(titles(tripsList.lines), ['Lisbon']);
+  assert.deepEqual(titles(tripsList.entries), ['Lisbon']);
   assert.deepEqual(restored.body.archived, []);
 });
 
@@ -122,8 +122,8 @@ test('moving onto an archived list is rejected', async () => {
   const created = await request(h.app, '/api/lists', { cookie: ada, body: { name: 'Trips' } });
   const trips = created.body.list.id as string;
   await request(h.app, `/api/lists/${trips}/archive`, { method: 'POST', cookie: ada });
-  const someday = await request(h.app, '/api/someday/lines', { cookie: ada, body: { title: 'Later' } });
-  const moved = await request(h.app, `/api/lines/${someday.body.line.id}/move`, { cookie: ada, body: { to: trips } });
+  const someday = await request(h.app, '/api/someday/entries', { cookie: ada, body: { title: 'Later' } });
+  const moved = await request(h.app, `/api/entries/${someday.body.entry.id}/move`, { cookie: ada, body: { to: trips } });
   assert.equal(moved.status, 400);
   const view = await week();
   assert.deepEqual(titles(view.body.someday), ['Later']);

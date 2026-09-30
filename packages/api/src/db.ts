@@ -48,7 +48,7 @@ create table if not exists lists (
 create unique index if not exists lists_one_inbox on lists (account_id) where inbox = true;
 create index if not exists lists_account_idx on lists (account_id, rank);
 
-create table if not exists lines (
+create table if not exists entries (
   id text primary key,
   account_id text not null references accounts(id),
   title text not null,
@@ -61,23 +61,23 @@ create table if not exists lines (
   repeat_end text,
   rank integer not null,
   done_rank integer,
-  constraint lines_placement check (
+  constraint entries_placement check (
     (list_id is not null and placement_date is null and repeat is null)
     or (list_id is null and someday = false and placement_date is not null)
   )
 );
 
-create index if not exists lines_account_idx on lines (account_id);
+create index if not exists entries_account_idx on entries (account_id);
 
 create table if not exists occurrence_overrides (
-  line_id text not null references lines(id) on delete cascade,
+  entry_id text not null references entries(id) on delete cascade,
   on_date text not null,
   done boolean,
   title text,
   color text,
   skipped boolean not null,
   rank integer,
-  primary key (line_id, on_date)
+  primary key (entry_id, on_date)
 );
 
 create table if not exists carry_runs (
@@ -91,14 +91,37 @@ const LIST_PLACEMENT = `
   or (list_id is null and someday = false and placement_date is not null)
 `;
 
+async function renameLegacyTable(db: Db): Promise<void> {
+  const legacy = await db.query<{ rel: string | null }>(`select to_regclass('public.lines')::text as rel`);
+  if (!legacy.rows[0]?.rel) return;
+  const current = await db.query<{ rel: string | null }>(`select to_regclass('public.entries')::text as rel`);
+  if (current.rows[0]?.rel) return;
+  await db.query(`alter table lines rename to entries`);
+  await db.query(`alter table occurrence_overrides rename column line_id to entry_id`);
+  const index = await db.query<{ indexname: string }>(
+    `select indexname from pg_indexes where schemaname = 'public' and indexname = 'lines_account_idx'`,
+  );
+  if (index.rows.length > 0) await db.query(`alter index lines_account_idx rename to entries_account_idx`);
+  for (const name of ["lines_placement", "lines_list_fk"]) {
+    const constraint = await db.query<{ conname: string }>(
+      `select conname from pg_constraint where conname = $1`,
+      [name],
+    );
+    if (constraint.rows.length > 0) {
+      await db.query(`alter table entries rename constraint ${name} to ${name.replace("lines_", "entries_")}`);
+    }
+  }
+}
+
 export async function migrate(db: Db): Promise<void> {
+  await renameLegacyTable(db);
   const statements = SCHEMA.split(';')
     .map((statement) => statement.trim())
     .filter((statement) => statement.length > 0);
   for (const statement of statements) {
     await db.query(statement);
   }
-  await db.query(`alter table lines add column if not exists list_id text`);
+  await db.query(`alter table entries add column if not exists list_id text`);
   const accounts = await db.query<{ id: string }>(`select id from accounts`);
   for (const account of accounts.rows) {
     const existing = await db.query<{ id: string }>(
@@ -114,17 +137,17 @@ export async function migrate(db: Db): Promise<void> {
       );
     }
     await db.query(
-      `update lines set list_id = $1 where account_id = $2 and someday = true and list_id is null`,
+      `update entries set list_id = $1 where account_id = $2 and someday = true and list_id is null`,
       [listId, account.id],
     );
   }
-  await db.query(`alter table lines drop constraint if exists lines_placement`);
-  await db.query(`alter table lines add constraint lines_placement check (${LIST_PLACEMENT})`);
+  await db.query(`alter table entries drop constraint if exists entries_placement`);
+  await db.query(`alter table entries add constraint entries_placement check (${LIST_PLACEMENT})`);
   const foreignKey = await db.query<{ conname: string }>(
-    `select conname from pg_constraint where conname = 'lines_list_fk'`,
+    `select conname from pg_constraint where conname = 'entries_list_fk'`,
   );
   if (foreignKey.rows.length === 0) {
-    await db.query(`alter table lines add constraint lines_list_fk foreign key (list_id) references lists(id)`);
+    await db.query(`alter table entries add constraint entries_list_fk foreign key (list_id) references lists(id)`);
   }
 }
 

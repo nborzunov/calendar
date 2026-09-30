@@ -5,18 +5,18 @@ import { migrate, type Db } from './db.ts';
 import type { Mailer } from './mailer.ts';
 import {
   archiveTaskList,
-  createLine,
+  createEntry,
   createTaskList,
-  deleteLine,
+  deleteEntry,
   inboxListId,
-  moveLine,
-  patchLine,
+  moveEntry,
+  patchEntry,
   readDay,
   readMonth,
   readSettings,
   readWeek,
   renameTaskList,
-  reorderLines,
+  reorderEntries,
   reorderTaskLists,
   restoreTaskList,
   runCarry,
@@ -91,12 +91,12 @@ export async function createApp(options: {
     return c.json(day);
   });
 
-  app.post('/api/days/:date/lines', async (c) => {
+  app.post('/api/days/:date/entries', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const result = await createLine(options.db, account.id, { date: c.req.param('date') }, body?.title);
-    return lineResult(c, result, 201);
+    const result = await createEntry(options.db, account.id, { date: c.req.param('date') }, body?.title);
+    return entryResult(c, result, 201);
   });
 
   app.post('/api/lists/order', async (c) => {
@@ -104,7 +104,7 @@ export async function createApp(options: {
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
     const result = await reorderTaskLists(options.db, account.id, body?.ids);
-    return lineResult(c, result, 200);
+    return entryResult(c, result, 200);
   });
 
   app.post('/api/lists', async (c) => {
@@ -112,7 +112,7 @@ export async function createApp(options: {
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
     const result = await createTaskList(options.db, account.id, body?.name);
-    return lineResult(c, result, 201);
+    return entryResult(c, result, 201);
   });
 
   app.patch('/api/lists/:id', async (c) => {
@@ -120,53 +120,53 @@ export async function createApp(options: {
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
     const result = await renameTaskList(options.db, account.id, c.req.param('id'), body?.name);
-    return lineResult(c, result, 200);
+    return entryResult(c, result, 200);
   });
 
   app.post('/api/lists/:id/archive', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const result = await archiveTaskList(options.db, account.id, c.req.param('id'), options.clock.now());
-    return lineResult(c, result, 200);
+    return entryResult(c, result, 200);
   });
 
   app.post('/api/lists/:id/restore', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const result = await restoreTaskList(options.db, account.id, c.req.param('id'));
-    return lineResult(c, result, 200);
+    return entryResult(c, result, 200);
   });
 
-  app.post('/api/lists/:id/lines', async (c) => {
+  app.post('/api/lists/:id/entries', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const result = await createLine(options.db, account.id, { listId: c.req.param('id') }, body?.title);
-    return lineResult(c, result, 201);
+    const result = await createEntry(options.db, account.id, { listId: c.req.param('id') }, body?.title);
+    return entryResult(c, result, 201);
   });
 
   app.post('/api/lists/:id/order', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const result = await reorderLines(options.db, account.id, { listId: c.req.param('id') }, body?.ids);
-    return lineResult(c, result, 200);
+    const result = await reorderEntries(options.db, account.id, { listId: c.req.param('id') }, body?.ids);
+    return entryResult(c, result, 200);
   });
 
-  app.post('/api/someday/lines', async (c) => {
+  app.post('/api/someday/entries', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
     const listId = await inboxListId(options.db, account.id);
-    const result = await createLine(options.db, account.id, { listId }, body?.title);
-    return lineResult(c, result, 201);
+    const result = await createEntry(options.db, account.id, { listId }, body?.title);
+    return entryResult(c, result, 201);
   });
 
-  app.patch('/api/lines/:id', async (c) => {
+  app.patch('/api/entries/:id', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const result = await patchLine(options.db, account.id, c.req.param('id'), {
+    const result = await patchEntry(options.db, account.id, c.req.param('id'), {
       title: body?.title,
       color: body?.color,
       done: body?.done,
@@ -174,30 +174,30 @@ export async function createApp(options: {
       scope: body?.scope,
       on: body?.on,
     });
-    return lineResult(c, result, 200);
+    return entryResult(c, result, 200);
   });
 
-  app.post('/api/lines/:id/move', async (c) => {
+  app.post('/api/entries/:id/move', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const result = await moveLine(options.db, account.id, c.req.param('id'), body?.to, body?.on);
-    return lineResult(c, result, 200);
+    const result = await moveEntry(options.db, account.id, c.req.param('id'), body?.to, body?.on);
+    return entryResult(c, result, 200);
   });
 
-  app.delete('/api/lines/:id', async (c) => {
+  app.delete('/api/entries/:id', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
-    const result = await deleteLine(options.db, account.id, c.req.param('id'), c.req.query('on') ?? null);
-    return lineResult(c, result, 200);
+    const result = await deleteEntry(options.db, account.id, c.req.param('id'), c.req.query('on') ?? null);
+    return entryResult(c, result, 200);
   });
 
   app.post('/api/days/:date/order', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const result = await reorderLines(options.db, account.id, { date: c.req.param('date') }, body?.ids);
-    return lineResult(c, result, 200);
+    const result = await reorderEntries(options.db, account.id, { date: c.req.param('date') }, body?.ids);
+    return entryResult(c, result, 200);
   });
 
   app.get('/api/month', async (c) => {
@@ -221,7 +221,7 @@ export async function createApp(options: {
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
     const result = await updateSettings(options.db, account.id, body?.carry);
-    return lineResult(c, result, 200);
+    return entryResult(c, result, 200);
   });
 
   app.post('/api/carry', async (c) => {
@@ -236,14 +236,14 @@ export async function createApp(options: {
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
     const listId = await inboxListId(options.db, account.id);
-    const result = await reorderLines(options.db, account.id, { listId }, body?.ids);
-    return lineResult(c, result, 200);
+    const result = await reorderEntries(options.db, account.id, { listId }, body?.ids);
+    return entryResult(c, result, 200);
   });
 
   return app;
 }
 
-function lineResult(c: { json: (body: unknown, status?: number) => Response }, result: { error: string } | object, status: number) {
+function entryResult(c: { json: (body: unknown, status?: number) => Response }, result: { error: string } | object, status: number) {
   if ('error' in result) {
     const code = result.error === 'not-found' ? 404 : 400;
     return c.json({ error: result.error }, code);

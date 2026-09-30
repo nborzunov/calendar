@@ -15,10 +15,10 @@ export {
   isCarry,
   isColor,
   isRepeat,
-  lineOnDate,
+  entryOnDate,
   projectDate,
   projectList,
   projectSomeday,
   REPEATS,
-} from "./lines.ts";
-export type { Carry, Color, Occurrence, OverrideRow, Repeat, SeriesRepeat, StoredLine, ViewLine } from "./lines.ts";
+} from "./entries.ts";
+export type { Carry, Color, Occurrence, OverrideRow, Repeat, SeriesRepeat, StoredEntry, ViewEntry } from "./entries.ts";

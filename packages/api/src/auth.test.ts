@@ -99,7 +99,7 @@ test('verifying a code opens a session and an empty calendar', async () => {
     '2026-10-04',
   ]);
   assert.deepEqual(
-    week.body.days.flatMap((day: { lines: unknown[] }) => day.lines),
+    week.body.days.flatMap((day: { entries: unknown[] }) => day.entries),
     [],
   );
   assert.deepEqual(week.body.someday, []);
