@@ -9,7 +9,7 @@ import {
   isColor,
   isIsoDate,
   isRepeat,
-  lineOnDate,
+  entryOnDate,
   mondayOf,
   monthOf,
   projectDate,
@@ -21,8 +21,8 @@ import {
   type OverrideRow,
   type Repeat,
   type SeriesRepeat,
-  type StoredLine,
-  type ViewLine,
+  type StoredEntry,
+  type ViewEntry,
 } from '@calendar/domain';
 
 type Place = { listId: string } | { date: string };
@@ -38,20 +38,20 @@ type TaskList = {
 type WeekView = {
   today: string;
   start: string;
-  days: { date: string; lines: ViewLine[] }[];
-  someday: ViewLine[];
-  lists: { id: string; name: string; lines: ViewLine[] }[];
+  days: { date: string; entries: ViewEntry[] }[];
+  someday: ViewEntry[];
+  lists: { id: string; name: string; entries: ViewEntry[] }[];
   archived: { id: string; name: string }[];
 };
 
 const LIST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function samePlace(line: StoredLine, place: Place): boolean {
-  if ('listId' in place) return line.list_id === place.listId;
-  return line.list_id == null && !line.someday && line.placement_date === place.date;
+function samePlace(entry: StoredEntry, place: Place): boolean {
+  if ('listId' in place) return entry.list_id === place.listId;
+  return entry.list_id == null && !entry.someday && entry.placement_date === place.date;
 }
 
-function normalizeLine(row: StoredLine): StoredLine {
+function normalizeEntry(row: StoredEntry): StoredEntry {
   return {
     ...row,
     done: row.done === true,
@@ -62,35 +62,35 @@ function normalizeLine(row: StoredLine): StoredLine {
   };
 }
 
-async function loadLines(sql: Sql, accountId: string): Promise<StoredLine[]> {
-  const result = await sql.query<StoredLine>(
+async function loadEntries(sql: Sql, accountId: string): Promise<StoredEntry[]> {
+  const result = await sql.query<StoredEntry>(
     `select id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank
-     from lines where account_id = $1`,
+     from entries where account_id = $1`,
     [accountId],
   );
-  return result.rows.map(normalizeLine);
+  return result.rows.map(normalizeEntry);
 }
 
-async function loadLine(sql: Sql, accountId: string, lineId: string): Promise<StoredLine | null> {
-  const result = await sql.query<StoredLine>(
+async function loadEntry(sql: Sql, accountId: string, entryId: string): Promise<StoredEntry | null> {
+  const result = await sql.query<StoredEntry>(
     `select id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank
-     from lines where account_id = $1 and id = $2`,
-    [accountId, lineId],
+     from entries where account_id = $1 and id = $2`,
+    [accountId, entryId],
   );
   const row = result.rows[0];
-  return row ? normalizeLine(row) : null;
+  return row ? normalizeEntry(row) : null;
 }
 
 async function loadOverrides(sql: Sql, accountId: string): Promise<OverrideRow[]> {
   const result = await sql.query<OverrideRow>(
-    `select o.line_id, o.on_date, o.done, o.title, o.color, o.skipped, o.rank
+    `select o.entry_id, o.on_date, o.done, o.title, o.color, o.skipped, o.rank
      from occurrence_overrides o
-     join lines l on l.id = o.line_id
-     where l.account_id = $1`,
+     join entries e on e.id = o.entry_id
+     where e.account_id = $1`,
     [accountId],
   );
   return result.rows.map((row) => ({
-    line_id: row.line_id,
+    entry_id: row.entry_id,
     on_date: String(row.on_date).slice(0, 10),
     done: row.done == null ? null : row.done === true,
     title: row.title,
@@ -263,48 +263,48 @@ export async function readDay(
   accountId: string,
   date: string,
   now: Date,
-): Promise<{ date: string; today: string; lines: ViewLine[] } | null> {
+): Promise<{ date: string; today: string; entries: ViewEntry[] } | null> {
   if (!isIsoDate(date)) return null;
-  const lines = await loadLines(db, accountId);
+  const entries = await loadEntries(db, accountId);
   const overrides = await loadOverrides(db, accountId);
-  return { date, today: berlinDate(now), lines: projectDate(date, lines, overrides) };
+  return { date, today: berlinDate(now), entries: projectDate(date, entries, overrides) };
 }
 
-export async function createLine(
+export async function createEntry(
   db: Db,
   accountId: string,
   place: Place,
   titleInput: unknown,
-): Promise<{ line: ViewLine } | { error: 'empty-title' | 'invalid-date' | 'not-found' }> {
+): Promise<{ entry: ViewEntry } | { error: 'empty-title' | 'invalid-date' | 'not-found' }> {
   const title = cleanTitle(titleInput);
   if (!title) return { error: 'empty-title' };
   if ('date' in place && !isIsoDate(place.date)) return { error: 'invalid-date' };
   return db.transaction(async (sql) => {
     await lockAccount(sql, accountId);
-    const lines = await loadLines(sql, accountId);
+    const entries = await loadEntries(sql, accountId);
     const overrides = await loadOverrides(sql, accountId);
-    const rank = allocateRank(lines, overrides);
+    const rank = allocateRank(entries, overrides);
     const id = crypto.randomUUID();
     if ('listId' in place) {
       const list = await loadList(sql, accountId, place.listId);
       if (!list || list.archived_at) return { error: 'not-found' as const };
       await sql.query(
-        `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+        `insert into entries (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
          values ($1, $2, $3, 'none', false, null, $4, $5, null, null, $6, null)`,
         [id, accountId, title, list.id, list.inbox, rank],
       );
     } else {
       await sql.query(
-        `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+        `insert into entries (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
          values ($1, $2, $3, 'none', false, $4, null, false, null, null, $5, null)`,
         [id, accountId, title, place.date, rank],
       );
     }
-    return { line: { id, title, color: 'none', done: false, repeat: 'none' as const } };
+    return { entry: { id, title, color: 'none', done: false, repeat: 'none' as const } };
   });
 }
 
-type LinePatch = {
+type EntryPatch = {
   title?: unknown;
   color?: unknown;
   done?: unknown;
@@ -334,25 +334,25 @@ type ParsedPatch = {
   on?: string;
 };
 
-export async function patchLine(
+export async function patchEntry(
   db: Db,
   accountId: string,
-  lineId: string,
-  patch: LinePatch,
+  entryId: string,
+  patch: EntryPatch,
 ): Promise<{ ok: true } | { error: PatchError }> {
   const parsed = parsePatch(patch);
   if ('error' in parsed) return parsed;
   return db.transaction(async (sql) => {
     await lockAccount(sql, accountId);
-    const line = await loadLine(sql, accountId, lineId);
-    if (!line) return { error: 'not-found' };
+    const entry = await loadEntry(sql, accountId, entryId);
+    if (!entry) return { error: 'not-found' };
     const overrides = await loadOverrides(sql, accountId);
-    if (line.repeat) return patchSeries(sql, accountId, line, overrides, parsed);
-    return patchOneOff(sql, accountId, line, overrides, parsed);
+    if (entry.repeat) return patchSeries(sql, accountId, entry, overrides, parsed);
+    return patchOneOff(sql, accountId, entry, overrides, parsed);
   });
 }
 
-export async function reorderLines(
+export async function reorderEntries(
   db: Db,
   accountId: string,
   place: Place,
@@ -363,28 +363,28 @@ export async function reorderLines(
   const ids = idsInput as string[];
   return db.transaction(async (sql) => {
     await lockAccount(sql, accountId);
-    const lines = await loadLines(sql, accountId);
+    const entries = await loadEntries(sql, accountId);
     const overrides = await loadOverrides(sql, accountId);
-    const projected = "listId" in place ? projectList(place.listId, lines) : projectDate(place.date, lines, overrides);
-    const open = projected.filter((line) => !line.done);
-    const openIds = open.map((line) => line.id);
+    const projected = "listId" in place ? projectList(place.listId, entries) : projectDate(place.date, entries, overrides);
+    const open = projected.filter((entry) => !entry.done);
+    const openIds = open.map((entry) => entry.id);
     const same =
       ids.length === openIds.length && new Set(ids).size === ids.length && ids.every((id) => openIds.includes(id));
     if (!same) return { error: 'invalid-order' };
     for (let index = 0; index < ids.length; index += 1) {
-      const line = lines.find((item) => item.id === ids[index]);
+      const entry = entries.find((item) => item.id === ids[index]);
       const rank = index + 1;
-      if (line?.repeat && 'date' in place) await writeOverride(sql, line.id, place.date, { rank });
-      else await sql.query(`update lines set rank = $1 where id = $2 and account_id = $3`, [rank, ids[index], accountId]);
+      if (entry?.repeat && 'date' in place) await writeOverride(sql, entry.id, place.date, { rank });
+      else await sql.query(`update entries set rank = $1 where id = $2 and account_id = $3`, [rank, ids[index], accountId]);
     }
     return { ok: true as const };
   });
 }
 
-export async function moveLine(
+export async function moveEntry(
   db: Db,
   accountId: string,
-  lineId: string,
+  entryId: string,
   to: unknown,
   on: unknown,
 ): Promise<{ ok: true } | { error: 'not-found' | 'invalid-destination' | 'needs-date' | 'needs-on' | 'invalid-date' }> {
@@ -392,39 +392,39 @@ export async function moveLine(
   if ('error' in destination) return destination;
   return db.transaction(async (sql) => {
     await lockAccount(sql, accountId);
-    const line = await loadLine(sql, accountId, lineId);
-    if (!line) return { error: 'not-found' };
+    const entry = await loadEntry(sql, accountId, entryId);
+    if (!entry) return { error: 'not-found' };
     const overrides = await loadOverrides(sql, accountId);
-    if (line.repeat) return moveOccurrence(sql, accountId, line, overrides, destination, on);
-    const place = await destinationFor(sql, accountId, line, destination);
+    if (entry.repeat) return moveOccurrence(sql, accountId, entry, overrides, destination, on);
+    const place = await destinationFor(sql, accountId, entry, destination);
     if ('error' in place) return place;
-    if (samePlace(line, place)) return { ok: true as const };
-    const lines = await loadLines(sql, accountId);
-    const rank = allocateRank(lines, overrides);
-    await placeExisting(sql, accountId, line, place, line.done ? line.rank : rank, line.done ? rank : line.done_rank);
+    if (samePlace(entry, place)) return { ok: true as const };
+    const entries = await loadEntries(sql, accountId);
+    const rank = allocateRank(entries, overrides);
+    await placeExisting(sql, accountId, entry, place, entry.done ? entry.rank : rank, entry.done ? rank : entry.done_rank);
     return { ok: true as const };
   });
 }
 
-export async function deleteLine(
+export async function deleteEntry(
   db: Db,
   accountId: string,
-  lineId: string,
+  entryId: string,
   on: string | null,
 ): Promise<{ ok: true } | { error: 'not-found' | 'needs-on' | 'invalid-date' }> {
   return db.transaction(async (sql) => {
     await lockAccount(sql, accountId);
-    const line = await loadLine(sql, accountId, lineId);
-    if (!line) return { error: 'not-found' };
-    if (!line.repeat) {
-      await sql.query(`delete from lines where id = $1 and account_id = $2`, [line.id, accountId]);
+    const entry = await loadEntry(sql, accountId, entryId);
+    if (!entry) return { error: 'not-found' };
+    if (!entry.repeat) {
+      await sql.query(`delete from entries where id = $1 and account_id = $2`, [entry.id, accountId]);
       return { ok: true as const };
     }
     if (!on) return { error: 'needs-on' };
     if (!isIsoDate(on)) return { error: 'invalid-date' };
     const overrides = await loadOverrides(sql, accountId);
-    if (!lineOnDate(line, on, overrides)) return { error: 'not-found' };
-    await writeOverride(sql, line.id, on, { skipped: true });
+    if (!entryOnDate(entry, on, overrides)) return { error: 'not-found' };
+    await writeOverride(sql, entry.id, on, { skipped: true });
     return { ok: true as const };
   });
 }
@@ -446,12 +446,12 @@ function resolveDestination(to: unknown): Destination | { error: 'invalid-destin
 async function destinationFor(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   destination: Destination,
 ): Promise<Place | { error: 'needs-date' | 'invalid-destination' }> {
   if ('to' in destination) {
-    if (line.someday || line.list_id || !line.placement_date) return { error: 'needs-date' };
-    return { date: addDays(line.placement_date, destination.to === 'tomorrow' ? 1 : 7) };
+    if (entry.someday || entry.list_id || !entry.placement_date) return { error: 'needs-date' };
+    return { date: addDays(entry.placement_date, destination.to === 'tomorrow' ? 1 : 7) };
   }
   if ('date' in destination) return destination;
   if ('someday' in destination) return { listId: await ensureInbox(sql, accountId) };
@@ -465,11 +465,11 @@ export async function readWeek(db: Db, accountId: string, requested: string | nu
   const anchor = requested ?? today;
   if (!isIsoDate(anchor)) return null;
   const start = mondayOf(anchor);
-  const lines = await loadLines(db, accountId);
+  const entries = await loadEntries(db, accountId);
   const overrides = await loadOverrides(db, accountId);
   const days = Array.from({ length: 7 }, (_, index) => {
     const date = addDays(start, index);
-    return { date, lines: projectDate(date, lines, overrides) };
+    return { date, entries: projectDate(date, entries, overrides) };
   });
   await ensureInbox(db, accountId);
   const taskLists = await loadLists(db, accountId);
@@ -478,8 +478,8 @@ export async function readWeek(db: Db, accountId: string, requested: string | nu
     today,
     start,
     days,
-    someday: projectSomeday(lines, overrides),
-    lists: active.map((list) => ({ id: list.id, name: list.name, lines: projectList(list.id, lines) })),
+    someday: projectSomeday(entries, overrides),
+    lists: active.map((list) => ({ id: list.id, name: list.name, entries: projectList(list.id, entries) })),
     archived: taskLists.filter((list) => list.archived_at).map((list) => ({ id: list.id, name: list.name })),
   };
 }
@@ -508,16 +508,16 @@ export async function runCarry(db: Db, accountId: string, now: Date): Promise<vo
     const account = await sql.query<{ carry: string }>(`select carry from accounts where id = $1`, [accountId]);
     const mode = account.rows[0]?.carry;
     if (mode !== 'next-day' && mode !== 'someday') return;
-    const lines = await loadLines(sql, accountId);
+    const entries = await loadEntries(sql, accountId);
     const overrides = await loadOverrides(sql, accountId);
-    const moving = carryCandidates(lines, overrides, yesterday);
+    const moving = carryCandidates(entries, overrides, yesterday);
     if (mode === 'someday') await ensureInbox(sql, accountId);
     const listId = mode === 'someday' ? await activeCarryList(sql, accountId) : null;
     if (mode === 'someday' && !listId) return;
     const place: Place = mode === 'next-day' ? { date: today } : { listId: listId as string };
-    let rank = allocateRank(lines, overrides);
+    let rank = allocateRank(entries, overrides);
     for (const view of moving) {
-      const stored = lines.find((line) => line.id === view.id);
+      const stored = entries.find((entry) => entry.id === view.id);
       if (!stored) continue;
       await placeExisting(sql, accountId, stored, place, rank, stored.done_rank);
       rank += 1;
@@ -533,7 +533,7 @@ export async function readMonth(
 ): Promise<{ year: number; month: number; today: string; days: { date: string; dots: string[]; inMonth: boolean }[] } | null> {
   if (!isIsoDate(requested)) return null;
   const month = monthOf(requested);
-  const lines = await loadLines(db, accountId);
+  const entries = await loadEntries(db, accountId);
   const overrides = await loadOverrides(db, accountId);
   const gridStart = mondayOf(month.start);
   const gridEnd = addDays(mondayOf(month.end), 6);
@@ -541,14 +541,14 @@ export async function readMonth(
   for (let date = gridStart; date <= gridEnd; date = addDays(date, 1)) {
     days.push({
       date,
-      dots: projectDate(date, lines, overrides).map((line) => line.color),
+      dots: projectDate(date, entries, overrides).map((entry) => entry.color),
       inMonth: date >= month.start && date <= month.end,
     });
   }
   return { year: month.year, month: month.month, today: berlinDate(now), days };
 }
 
-function parsePatch(patch: LinePatch): ParsedPatch | { error: PatchError } {
+function parsePatch(patch: EntryPatch): ParsedPatch | { error: PatchError } {
   const parsed: ParsedPatch = {};
   if (patch.title !== undefined) {
     const title = cleanTitle(patch.title);
@@ -581,47 +581,47 @@ function parsePatch(patch: LinePatch): ParsedPatch | { error: PatchError } {
 async function patchOneOff(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   overrides: OverrideRow[],
   parsed: ParsedPatch,
 ): Promise<{ ok: true } | { error: PatchError }> {
-  if ((line.someday || line.list_id) && parsed.repeat && parsed.repeat !== 'none') return { error: 'repeat-needs-date' };
+  if ((entry.someday || entry.list_id) && parsed.repeat && parsed.repeat !== 'none') return { error: 'repeat-needs-date' };
   if (parsed.repeat && parsed.repeat !== 'none') {
-    const title = parsed.title ?? line.title;
-    const color = parsed.color ?? line.color;
-    const startDone = parsed.done !== undefined ? parsed.done : line.done;
-    await sql.query(`update lines set title = $1, color = $2, repeat = $3, done = false, repeat_end = null where id = $4`, [
+    const title = parsed.title ?? entry.title;
+    const color = parsed.color ?? entry.color;
+    const startDone = parsed.done !== undefined ? parsed.done : entry.done;
+    await sql.query(`update entries set title = $1, color = $2, repeat = $3, done = false, repeat_end = null where id = $4`, [
       title,
       color,
       parsed.repeat,
-      line.id,
+      entry.id,
     ]);
-    if (startDone && line.placement_date) {
-      await writeOverride(sql, line.id, line.placement_date, { done: true, rank: line.done_rank ?? line.rank });
+    if (startDone && entry.placement_date) {
+      await writeOverride(sql, entry.id, entry.placement_date, { done: true, rank: entry.done_rank ?? entry.rank });
     }
     return { ok: true };
   }
-  let title = line.title;
-  let color = line.color;
-  let done = line.done;
-  let rank = line.rank;
-  let doneRank = line.done_rank;
+  let title = entry.title;
+  let color = entry.color;
+  let done = entry.done;
+  let rank = entry.rank;
+  let doneRank = entry.done_rank;
   if (parsed.title !== undefined) title = parsed.title;
   if (parsed.color !== undefined) color = parsed.color;
-  if (parsed.done !== undefined && parsed.done !== line.done) {
-    const lines = await loadLines(sql, accountId);
-    const allocated = allocateRank(lines, overrides);
+  if (parsed.done !== undefined && parsed.done !== entry.done) {
+    const entries = await loadEntries(sql, accountId);
+    const allocated = allocateRank(entries, overrides);
     if (parsed.done) doneRank = allocated;
     else rank = allocated;
     done = parsed.done;
   } else if (parsed.done !== undefined) done = parsed.done;
-  await sql.query(`update lines set title = $1, color = $2, done = $3, rank = $4, done_rank = $5 where id = $6`, [
+  await sql.query(`update entries set title = $1, color = $2, done = $3, rank = $4, done_rank = $5 where id = $6`, [
     title,
     color,
     done,
     rank,
     doneRank,
-    line.id,
+    entry.id,
   ]);
   return { ok: true };
 }
@@ -629,37 +629,37 @@ async function patchOneOff(
 async function patchSeries(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   overrides: OverrideRow[],
   parsed: ParsedPatch,
 ): Promise<{ ok: true } | { error: PatchError }> {
-  const occurrence = parsed.on ? lineOnDate(line, parsed.on, overrides) : null;
-  const currentTitle = occurrence?.title ?? line.title;
-  const currentColor = occurrence?.color ?? line.color;
+  const occurrence = parsed.on ? entryOnDate(entry, parsed.on, overrides) : null;
+  const currentTitle = occurrence?.title ?? entry.title;
+  const currentColor = occurrence?.color ?? entry.color;
   const currentDone = occurrence?.done ?? false;
   const titleChanges = parsed.title !== undefined && parsed.title !== currentTitle;
   const colorChanges = parsed.color !== undefined && parsed.color !== currentColor;
-  const repeatChanges = parsed.repeat !== undefined && parsed.repeat !== line.repeat;
+  const repeatChanges = parsed.repeat !== undefined && parsed.repeat !== entry.repeat;
   const doneChanges = parsed.done !== undefined && parsed.done !== currentDone;
   if (!titleChanges && !colorChanges && !repeatChanges && !doneChanges) return { ok: true };
   if (!parsed.on) return { error: 'needs-on' };
   if (!occurrence) return { error: 'not-found' };
   if (titleChanges || colorChanges || repeatChanges) {
     if (!parsed.scope) return { error: 'needs-scope' };
-    if (parsed.scope === 'day' && repeatChanges) return detachOccurrence(sql, accountId, line, overrides, parsed.on, occurrence, parsed);
+    if (parsed.scope === 'day' && repeatChanges) return detachOccurrence(sql, accountId, entry, overrides, parsed.on, occurrence, parsed);
     if (parsed.scope === 'future' && parsed.repeat === 'none') {
-      return stopSeries(sql, accountId, line, overrides, parsed.on, occurrence, parsed);
+      return stopSeries(sql, accountId, entry, overrides, parsed.on, occurrence, parsed);
     }
-    if (parsed.scope === 'future') return editFuture(sql, accountId, line, parsed.on, parsed);
-    return editThisDay(sql, accountId, line, overrides, parsed.on, occurrence, parsed);
+    if (parsed.scope === 'future') return editFuture(sql, accountId, entry, parsed.on, parsed);
+    return editThisDay(sql, accountId, entry, overrides, parsed.on, occurrence, parsed);
   }
-  return setOccurrenceDone(sql, accountId, line, overrides, parsed.on, parsed.done === true);
+  return setOccurrenceDone(sql, accountId, entry, overrides, parsed.on, parsed.done === true);
 }
 
 async function editThisDay(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   overrides: OverrideRow[],
   on: string,
   occurrence: Occurrence,
@@ -670,23 +670,23 @@ async function editThisDay(
   if (parsed.color !== undefined) fields.color = parsed.color;
   if (parsed.done !== undefined) {
     fields.done = parsed.done;
-    if (parsed.done !== occurrence.done) fields.rank = allocateRank(await loadLines(sql, accountId), overrides);
+    if (parsed.done !== occurrence.done) fields.rank = allocateRank(await loadEntries(sql, accountId), overrides);
   }
-  await writeOverride(sql, line.id, on, fields);
+  await writeOverride(sql, entry.id, on, fields);
   return { ok: true };
 }
 
 async function detachOccurrence(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   overrides: OverrideRow[],
   on: string,
   occurrence: Occurrence,
   parsed: ParsedPatch,
 ): Promise<{ ok: true }> {
   const done = parsed.done !== undefined ? parsed.done : occurrence.done;
-  const sort = done === occurrence.done ? occurrence.sort : allocateRank(await loadLines(sql, accountId), overrides);
+  const sort = done === occurrence.done ? occurrence.sort : allocateRank(await loadEntries(sql, accountId), overrides);
   await insertOneOff(sql, accountId, {
     title: parsed.title ?? occurrence.title,
     color: parsed.color ?? occurrence.color,
@@ -694,14 +694,14 @@ async function detachOccurrence(
     place: { date: on },
     sort,
   });
-  await writeOverride(sql, line.id, on, { skipped: true });
+  await writeOverride(sql, entry.id, on, { skipped: true });
   return { ok: true };
 }
 
 async function stopSeries(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   overrides: OverrideRow[],
   on: string,
   occurrence: Occurrence,
@@ -710,62 +710,62 @@ async function stopSeries(
   const title = parsed.title ?? occurrence.title;
   const color = parsed.color ?? occurrence.color;
   const done = parsed.done !== undefined ? parsed.done : occurrence.done;
-  if (on === line.placement_date) {
+  if (on === entry.placement_date) {
     await sql.query(
-      `update lines set title = $1, color = $2, done = $3, repeat = null, repeat_end = null, rank = $4, done_rank = $5 where id = $6`,
-      [title, color, done, done ? line.rank : occurrence.sort, done ? occurrence.sort : null, line.id],
+      `update entries set title = $1, color = $2, done = $3, repeat = null, repeat_end = null, rank = $4, done_rank = $5 where id = $6`,
+      [title, color, done, done ? entry.rank : occurrence.sort, done ? occurrence.sort : null, entry.id],
     );
-    await sql.query(`delete from occurrence_overrides where line_id = $1`, [line.id]);
+    await sql.query(`delete from occurrence_overrides where entry_id = $1`, [entry.id]);
     return { ok: true };
   }
-  await sql.query(`update lines set repeat_end = $1 where id = $2`, [addDays(on, -1), line.id]);
+  await sql.query(`update entries set repeat_end = $1 where id = $2`, [addDays(on, -1), entry.id]);
   await insertOneOff(sql, accountId, { title, color, done, place: { date: on }, sort: occurrence.sort });
-  await sql.query(`delete from occurrence_overrides where line_id = $1 and on_date >= $2`, [line.id, on]);
+  await sql.query(`delete from occurrence_overrides where entry_id = $1 and on_date >= $2`, [entry.id, on]);
   return { ok: true };
 }
 
 async function editFuture(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   on: string,
   parsed: ParsedPatch,
 ): Promise<{ ok: true }> {
-  const title = parsed.title ?? line.title;
-  const color = parsed.color ?? line.color;
-  const repeat: SeriesRepeat = parsed.repeat && parsed.repeat !== 'none' ? parsed.repeat : (line.repeat as SeriesRepeat);
-  if (on === line.placement_date) {
-    await sql.query(`update lines set title = $1, color = $2, repeat = $3 where id = $4`, [title, color, repeat, line.id]);
-    await sql.query(`update occurrence_overrides set title = null, color = null where line_id = $1`, [line.id]);
+  const title = parsed.title ?? entry.title;
+  const color = parsed.color ?? entry.color;
+  const repeat: SeriesRepeat = parsed.repeat && parsed.repeat !== 'none' ? parsed.repeat : (entry.repeat as SeriesRepeat);
+  if (on === entry.placement_date) {
+    await sql.query(`update entries set title = $1, color = $2, repeat = $3 where id = $4`, [title, color, repeat, entry.id]);
+    await sql.query(`update occurrence_overrides set title = null, color = null where entry_id = $1`, [entry.id]);
     return { ok: true };
   }
   const newId = crypto.randomUUID();
-  await sql.query(`update lines set repeat_end = $1 where id = $2`, [addDays(on, -1), line.id]);
+  await sql.query(`update entries set repeat_end = $1 where id = $2`, [addDays(on, -1), entry.id]);
   await sql.query(
-    `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+    `insert into entries (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
      values ($1, $2, $3, $4, false, $5, null, false, $6, $7, $8, null)`,
-    [newId, accountId, title, color, on, repeat, line.repeat_end, line.rank],
+    [newId, accountId, title, color, on, repeat, entry.repeat_end, entry.rank],
   );
   await sql.query(
-    `insert into occurrence_overrides (line_id, on_date, done, title, color, skipped, rank)
+    `insert into occurrence_overrides (entry_id, on_date, done, title, color, skipped, rank)
      select $1, on_date, done, cast(null as text), cast(null as text), skipped, rank
-     from occurrence_overrides where line_id = $2 and on_date >= $3`,
-    [newId, line.id, on],
+     from occurrence_overrides where entry_id = $2 and on_date >= $3`,
+    [newId, entry.id, on],
   );
-  await sql.query(`delete from occurrence_overrides where line_id = $1 and on_date >= $2`, [line.id, on]);
+  await sql.query(`delete from occurrence_overrides where entry_id = $1 and on_date >= $2`, [entry.id, on]);
   return { ok: true };
 }
 
 async function setOccurrenceDone(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   overrides: OverrideRow[],
   on: string,
   done: boolean,
 ): Promise<{ ok: true }> {
-  const rank = allocateRank(await loadLines(sql, accountId), overrides);
-  await writeOverride(sql, line.id, on, { done, rank });
+  const rank = allocateRank(await loadEntries(sql, accountId), overrides);
+  await writeOverride(sql, entry.id, on, { done, rank });
   return { ok: true };
 }
 
@@ -778,19 +778,19 @@ async function activeCarryList(sql: Sql, accountId: string): Promise<string | nu
 async function moveOccurrence(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   overrides: OverrideRow[],
   destination: Destination,
   on: unknown,
 ): Promise<{ ok: true } | { error: 'not-found' | 'needs-on' | 'invalid-date' | 'needs-date' | 'invalid-destination' }> {
   if (typeof on !== 'string') return { error: 'needs-on' };
   if (!isIsoDate(on)) return { error: 'invalid-date' };
-  const occurrence = lineOnDate(line, on, overrides);
+  const occurrence = entryOnDate(entry, on, overrides);
   if (!occurrence) return { error: 'not-found' };
   const place = await destinationForDate(sql, accountId, on, destination);
   if ('error' in place) return place;
   if ('date' in place && place.date === on) return { ok: true };
-  const rank = allocateRank(await loadLines(sql, accountId), overrides);
+  const rank = allocateRank(await loadEntries(sql, accountId), overrides);
   await insertOneOff(sql, accountId, {
     title: occurrence.title,
     color: occurrence.color,
@@ -798,7 +798,7 @@ async function moveOccurrence(
     place,
     sort: rank,
   });
-  await writeOverride(sql, line.id, on, { skipped: true });
+  await writeOverride(sql, entry.id, on, { skipped: true });
   return { ok: true };
 }
 
@@ -824,10 +824,10 @@ type OverridePatch = {
   rank?: number | null;
 };
 
-async function writeOverride(sql: Sql, lineId: string, date: string, patch: OverridePatch): Promise<void> {
+async function writeOverride(sql: Sql, entryId: string, date: string, patch: OverridePatch): Promise<void> {
   const current = await sql.query<OverrideRow>(
-    `select line_id, on_date, done, title, color, skipped, rank from occurrence_overrides where line_id = $1 and on_date = $2`,
-    [lineId, date],
+    `select entry_id, on_date, done, title, color, skipped, rank from occurrence_overrides where entry_id = $1 and on_date = $2`,
+    [entryId, date],
   );
   const row = current.rows[0];
   const next = {
@@ -838,11 +838,11 @@ async function writeOverride(sql: Sql, lineId: string, date: string, patch: Over
     rank: patch.rank !== undefined ? patch.rank : (row?.rank ?? null),
   };
   await sql.query(
-    `insert into occurrence_overrides (line_id, on_date, done, title, color, skipped, rank)
+    `insert into occurrence_overrides (entry_id, on_date, done, title, color, skipped, rank)
      values ($1, $2, $3, $4, $5, $6, $7)
-     on conflict (line_id, on_date) do update set
+     on conflict (entry_id, on_date) do update set
        done = excluded.done, title = excluded.title, color = excluded.color, skipped = excluded.skipped, rank = excluded.rank`,
-    [lineId, date, next.done, next.title, next.color, next.skipped, next.rank],
+    [entryId, date, next.done, next.title, next.color, next.skipped, next.rank],
   );
 }
 
@@ -857,14 +857,14 @@ async function insertOneOff(
   if ('listId' in input.place) {
     const list = await loadList(sql, accountId, input.place.listId);
     await sql.query(
-      `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+      `insert into entries (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
        values ($1, $2, $3, $4, $5, null, $6, $7, null, null, $8, $9)`,
       [id, accountId, input.title, input.color, input.done, input.place.listId, list?.inbox === true, rank, doneRank],
     );
     return;
   }
   await sql.query(
-    `insert into lines (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
+    `insert into entries (id, account_id, title, color, done, placement_date, list_id, someday, repeat, repeat_end, rank, done_rank)
      values ($1, $2, $3, $4, $5, $6, null, false, null, null, $7, $8)`,
     [id, accountId, input.title, input.color, input.done, input.place.date, rank, doneRank],
   );
@@ -873,7 +873,7 @@ async function insertOneOff(
 async function placeExisting(
   sql: Sql,
   accountId: string,
-  line: StoredLine,
+  entry: StoredEntry,
   place: Place,
   rank: number,
   doneRank: number | null,
@@ -882,13 +882,13 @@ async function placeExisting(
     const list = await loadList(sql, accountId, place.listId);
     const inbox = list?.inbox === true;
     await sql.query(
-      `update lines set someday = $2, list_id = $3, placement_date = null, repeat = null, repeat_end = null, rank = $4, done_rank = $5 where id = $1`,
-      [line.id, inbox, place.listId, rank, doneRank],
+      `update entries set someday = $2, list_id = $3, placement_date = null, repeat = null, repeat_end = null, rank = $4, done_rank = $5 where id = $1`,
+      [entry.id, inbox, place.listId, rank, doneRank],
     );
     return;
   }
   await sql.query(
-    `update lines set someday = false, list_id = null, placement_date = $2, rank = $3, done_rank = $4 where id = $1`,
-    [line.id, place.date, rank, doneRank],
+    `update entries set someday = false, list_id = null, placement_date = $2, rank = $3, done_rank = $4 where id = $1`,
+    [entry.id, place.date, rank, doneRank],
   );
 }

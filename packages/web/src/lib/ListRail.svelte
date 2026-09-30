@@ -1,9 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { Line, TaskList } from "./api";
+  import { Actions, ActionsButton, ActionsGroup, Button } from "framework7-svelte";
+  import type { Entry, TaskList } from "./api";
   import { pageSwipe } from "./pageSwipe";
-  import AddLine from "./AddLine.svelte";
-  import LineList from "./LineList.svelte";
+  import AddEntry from "./AddEntry.svelte";
+  import EntryList from "./EntryList.svelte";
   import ReorderLists from "./ReorderLists.svelte";
 
   let {
@@ -18,10 +19,10 @@
     onAdd,
     onCreate,
     onRename,
-    onRenameLine,
+    onRenameEntry,
     onColor,
     onArchive,
-    onArchiveLine,
+    onArchiveEntry,
     onReorderLists,
     onFocused,
   }: {
@@ -29,23 +30,24 @@
     days: { date: string; label: string }[];
     locked?: boolean;
     focusId?: string | null;
-    onToggle: (line: Line, placement: string, done: boolean) => void;
-    onOpen: (line: Line, placement: string) => void;
+    onToggle: (entry: Entry, placement: string, done: boolean) => void;
+    onOpen: (entry: Entry, placement: string) => void;
     onReorder: (placement: string, ids: string[]) => void;
-    onMove: (lineId: string, from: string, to: string) => void;
+    onMove: (entryId: string, from: string, to: string) => void;
     onAdd: (listId: string, title: string) => Promise<boolean>;
     onCreate: (name: string) => Promise<boolean>;
     onRename: (listId: string, name: string) => Promise<boolean>;
-    onRenameLine: (line: Line, placement: string, title: string) => Promise<boolean>;
-    onColor: (line: Line, placement: string, color: string) => void;
+    onRenameEntry: (entry: Entry, placement: string, title: string) => Promise<boolean>;
+    onColor: (entry: Entry, placement: string, color: string) => void;
     onArchive: (listId: string) => void;
-    onArchiveLine: (line: Line, placement: string) => void;
+    onArchiveEntry: (entry: Entry, placement: string) => void;
     onReorderLists: (ids: string[]) => void;
     onFocused: () => void;
   } = $props();
 
   let rail = $state<HTMLDivElement | null>(null);
   let page = $state(0);
+  let pagerHeight = $state<number | null>(null);
   let editing = $state<string | null>(null);
   let nameDraft = $state("");
   let renameField = $state<HTMLInputElement | null>(null);
@@ -54,7 +56,6 @@
   let reordering = $state(false);
   let menuId = $state<string | null>(null);
   let confirmArchive = $state(false);
-  let menuBox = $state<{ top: number; right: number; above: boolean } | null>(null);
 
   const menuList = $derived(lists.find((list) => list.id === menuId) ?? null);
 
@@ -67,7 +68,19 @@
   function closeMenu() {
     menuId = null;
     confirmArchive = false;
-    menuBox = null;
+  }
+
+  function measurePager() {
+    if (!rail || rail.clientWidth === 0 || rail.children.length === 0) return;
+    const width = rail.clientWidth;
+    const index = rail.scrollLeft / width;
+    const left = Math.max(0, Math.min(rail.children.length - 1, Math.floor(index)));
+    const right = Math.min(rail.children.length - 1, left + 1);
+    const fraction = Math.min(1, Math.max(0, index - left));
+    const start = (rail.children[left] as HTMLElement).offsetHeight;
+    const end = (rail.children[right] as HTMLElement).offsetHeight;
+    if (start === 0 && end === 0) return;
+    pagerHeight = Math.round(start + (end - start) * fraction);
   }
 
   function syncPage() {
@@ -75,6 +88,7 @@
     const next = Math.min(formIndex, Math.max(0, Math.round(rail.scrollLeft / rail.clientWidth)));
     if (next !== page && menuId) closeMenu();
     page = next;
+    measurePager();
   }
 
   function scrollToPage(index: number, smooth: boolean) {
@@ -98,6 +112,16 @@
   });
 
   $effect(() => {
+    const node = rail;
+    lists.length;
+    if (!node) return;
+    const observer = new ResizeObserver(() => measurePager());
+    for (const child of node.children) observer.observe(child);
+    measurePager();
+    return () => observer.disconnect();
+  });
+
+  $effect(() => {
     const id = focusId;
     const node = rail;
     if (!id || !node) return;
@@ -115,15 +139,7 @@
     closeMenu();
   }
 
-  function openMenu(listId: string, button: HTMLElement) {
-    const rect = button.getBoundingClientRect();
-    const right = Math.max(12, window.innerWidth - rect.right);
-    menuBox = {
-      top: rect.bottom + 6,
-      right,
-      above: rect.bottom + 96 > window.innerHeight - 72,
-    };
-    if (menuBox.above) menuBox = { ...menuBox, top: window.innerHeight - rect.top + 6 };
+  function openMenu(listId: string) {
     menuId = listId;
     confirmArchive = false;
   }
@@ -172,6 +188,7 @@
     <div
       class="h-pager"
       class:is-held={locked}
+      style:height={pagerHeight === null ? undefined : `${pagerHeight}px`}
       bind:this={rail}
       onscroll={syncPage}
       onscrollend={settlePage}
@@ -207,23 +224,23 @@
                 aria-label={`Menu for ${list.name}`}
                 aria-haspopup="menu"
                 aria-expanded={menuId === list.id}
-                onclick={(event) => openMenu(list.id, event.currentTarget)}
+                onclick={() => openMenu(list.id)}
               ><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="18.5" r="1.6"/></svg></button>
             {/if}
           </div>
-          <LineList
+          <EntryList
             placement={placement(list.id)}
-            lines={list.lines}
+            entries={list.entries}
             {days}
             onToggle={(item, done) => onToggle(item, placement(list.id), done)}
             onOpen={onOpen}
             onReorder={onReorder}
             onMove={onMove}
-            onRename={onRenameLine}
+            onRename={onRenameEntry}
             onColor={onColor}
-            onArchive={onArchiveLine}
+            onArchive={onArchiveEntry}
           />
-          <AddLine label={`Add a line to ${list.name}`} onAdd={(title) => onAdd(list.id, title)} />
+          <AddEntry label={`Add an entry to ${list.name}`} onAdd={(title) => onAdd(list.id, title)} />
         </section>
       {/each}
       <section class="h-page">
@@ -233,7 +250,7 @@
         <form class="stack" onsubmit={createList}>
           <label class="field-label" for="new-list-name">Name</label>
           <input id="new-list-name" type="text" maxlength="40" autocomplete="off" bind:this={nameField} bind:value={creating} />
-          <button class="primary" type="submit">Create list</button>
+          <Button fill large round type="submit">Create list</Button>
         </form>
       </section>
     </div>
@@ -242,33 +259,41 @@
 
 <svelte:window onkeydown={onMenuKey} />
 
-{#if menuList && menuBox}
-  <button type="button" class="list-menu-dismiss" aria-label="Close menu" onclick={closeMenu}></button>
-  <div
-    class="list-menu"
-    role="menu"
-    aria-label={menuList.name}
-    style:top={menuBox.above ? "auto" : `${menuBox.top}px`}
-    style:bottom={menuBox.above ? `${menuBox.top}px` : "auto"}
-    style:right={`${menuBox.right}px`}
-  >
-    <button type="button" role="menuitem" onclick={() => startRename(menuList)}>Rename</button>
-    <button type="button" role="menuitem" onclick={() => { closeMenu(); reordering = true; }}>Reorder</button>
-    <button
-      type="button"
-      role="menuitem"
-      class="menu-danger"
-      onclick={() => {
-        if (!confirmArchive) {
-          confirmArchive = true;
-          return;
-        }
-        onArchive(menuList.id);
-        closeMenu();
-      }}
-    >{confirmArchive ? "Archive this list" : "Archive"}</button>
-  </div>
-{/if}
+<Actions
+  opened={menuList !== null}
+  backdrop
+  closeByBackdropClick
+  closeOnEscape
+  onActionsClosed={closeMenu}
+>
+  {#if menuList}
+    <ActionsGroup>
+      <ActionsButton onclick={() => startRename(menuList)}>Rename</ActionsButton>
+      <ActionsButton
+        onclick={() => {
+          closeMenu();
+          reordering = true;
+        }}
+      >Reorder</ActionsButton>
+      <ActionsButton
+        close={false}
+        color="red"
+        onclick={() => {
+          if (!menuList) return;
+          if (!confirmArchive) {
+            confirmArchive = true;
+            return;
+          }
+          onArchive(menuList.id);
+          closeMenu();
+        }}
+      >{confirmArchive ? "Archive this list" : "Archive"}</ActionsButton>
+    </ActionsGroup>
+    <ActionsGroup>
+      <ActionsButton onclick={closeMenu}>Cancel</ActionsButton>
+    </ActionsGroup>
+  {/if}
+</Actions>
 
 {#if reordering}
   <ReorderLists

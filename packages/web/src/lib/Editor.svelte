@@ -1,10 +1,23 @@
 <script lang="ts">
   import { COLORS, REPEATS } from "@calendar/domain";
+  import { f7 } from "framework7-svelte";
+  import {
+    BlockTitle,
+    Button,
+    Link,
+    List,
+    ListButton,
+    ListInput,
+    ListItem,
+    PageContent,
+    Segmented,
+    Sheet,
+  } from "framework7-svelte";
   import { untrack } from "svelte";
-  import type { Line } from "./api";
+  import type { Entry } from "./api";
 
   let {
-    line,
+    entry,
     placement,
     days,
     lists,
@@ -13,7 +26,7 @@
     onDelete,
     onClose,
   }: {
-    line: Line;
+    entry: Entry;
     placement: string;
     days: { date: string; label: string }[];
     lists: { id: string; name: string }[];
@@ -23,10 +36,9 @@
     onClose: () => void;
   } = $props();
 
-  let title = $state(untrack(() => line.title));
-  let color = $state(untrack(() => line.color));
-  let repeat = $state(untrack(() => line.repeat));
-  let ask = $state(false);
+  let title = $state(untrack(() => entry.title));
+  let color = $state(untrack(() => entry.color));
+  let repeat = $state(untrack(() => entry.repeat));
   let confirmDelete = $state(false);
 
   const colorLabel: Record<string, string> = {
@@ -49,9 +61,9 @@
 
   function changed() {
     const body: Record<string, unknown> = {};
-    if (title.trim() !== line.title) body.title = title;
-    if (color !== line.color) body.color = color;
-    if (!onList && repeat !== line.repeat) body.repeat = repeat;
+    if (title.trim() !== entry.title) body.title = title;
+    if (color !== entry.color) body.color = color;
+    if (!onList && repeat !== entry.repeat) body.repeat = repeat;
     return body;
   }
 
@@ -61,8 +73,20 @@
       onClose();
       return;
     }
-    if (line.repeat !== "none" && !scope) {
-      ask = true;
+    if (entry.repeat !== "none" && !scope) {
+      f7.dialog
+        .create({
+          title: "Repeat",
+          text: "Save for this day, or for this day and the future.",
+          verticalButtons: true,
+          destroyOnClose: true,
+          buttons: [
+            { text: "This day", strong: true, onClick: () => save("day") },
+            { text: "This day and the future", onClick: () => save("future") },
+            { text: "Cancel" },
+          ],
+        })
+        .open();
       return;
     }
     if (scope) body.scope = scope;
@@ -71,16 +95,35 @@
   }
 </script>
 
-<div class="sheet-backdrop" onclick={onClose} role="presentation"></div>
-<div class="sheet editor-sheet" role="dialog" aria-modal="true" aria-label="Line">
-  <div class="sheet-grabber" aria-hidden="true"></div>
-  <div class="sheet-head">
-    <h1>Line</h1>
-    <button type="button" class="text-button sheet-close" onclick={onClose}>Close</button>
+<Sheet
+  class="editor-sheet"
+  opened
+  backdrop
+  swipeToClose
+  swipeHandler=".editor-grabber"
+  closeByBackdropClick
+  closeOnEscape
+  onSheetClosed={onClose}
+  style="height: 85%"
+>
+  <div class="editor-grabber" aria-hidden="true"></div>
+  <div class="editor-bar">
+    <span>Entry</span>
+    <Link sheetClose>Close</Link>
   </div>
-  <div class="sheet-body stack">
-    <input type="text" aria-label="Title" bind:value={title} />
-    <p class="field-label">Color</p>
+  <PageContent>
+    <List strong inset>
+      <ListInput
+        label="Title"
+        type="text"
+        value={title}
+        onInput={(event: Event) => {
+          const target = event.currentTarget;
+          if (target instanceof HTMLInputElement) title = target.value;
+        }}
+      />
+    </List>
+    <BlockTitle>Color</BlockTitle>
     <div class="palette" role="group" aria-label="Color">
       {#each COLORS as value (value)}
         <button
@@ -89,54 +132,47 @@
           data-color={value}
           aria-label={colorLabel[value]}
           aria-pressed={color === value}
-          onclick={() => { color = value; ask = false; }}
+          onclick={() => (color = value)}
         ></button>
       {/each}
     </div>
     {#if !onList}
-      <p class="field-label">Repeat</p>
-      <div class="choices">
-        {#each REPEATS as value (value)}
-          <button type="button" aria-pressed={repeat === value} onclick={() => { repeat = value; ask = false; }}>
-            {repeatLabel[value]}
-          </button>
-        {/each}
+      <BlockTitle>Repeat</BlockTitle>
+      <div class="editor-segment">
+        <Segmented strong round>
+          {#each REPEATS as value (value)}
+            <Button round small active={repeat === value} onClick={() => (repeat = value)}>{repeatLabel[value]}</Button>
+          {/each}
+        </Segmented>
       </div>
     {/if}
     {#if !onList || dayMoves.length > 0}
-      <p class="field-label">Move to a day</p>
-      <div class="moves">
+      <BlockTitle>Move to a day</BlockTitle>
+      <List strong inset>
         {#if !onList}
-          <button type="button" class="move" onclick={() => onMove("tomorrow")}>Tomorrow</button>
-          <button type="button" class="move" onclick={() => onMove("next-week")}>Next week</button>
+          <ListItem link title="Tomorrow" preventRouter onClick={() => onMove("tomorrow")} />
+          <ListItem link title="Next week" preventRouter onClick={() => onMove("next-week")} />
         {/if}
         {#each dayMoves as day (day.date)}
-          <button type="button" class="move" onclick={() => onMove(day.date)}>{day.label}</button>
+          <ListItem link title={day.label} preventRouter onClick={() => onMove(day.date)} />
         {/each}
-      </div>
+      </List>
     {/if}
     {#if listMoves.length > 0}
-      <p class="field-label">Move to a list</p>
-      <div class="moves">
+      <BlockTitle>Move to a list</BlockTitle>
+      <List strong inset>
         {#each listMoves as list (list.id)}
-          <button type="button" class="move" onclick={() => onMove(`list:${list.id}`)}>{list.name}</button>
+          <ListItem link title={list.name} preventRouter onClick={() => onMove(`list:${list.id}`)} />
         {/each}
-      </div>
+      </List>
     {/if}
-    {#if ask}
-      <p>Save for this day, or for this day and the future.</p>
-      <div class="choices">
-        <button type="button" onclick={() => save("day")}>This day</button>
-        <button type="button" onclick={() => save("future")}>This day and the future</button>
-      </div>
-    {/if}
-    <button type="button" class="text-button danger-button" onclick={() => (confirmDelete ? onDelete() : (confirmDelete = true))}>
-      {confirmDelete ? "Delete this line" : "Delete"}
-    </button>
-  </div>
-  {#if !ask}
-    <div class="sheet-foot">
-      <button type="button" class="primary" onclick={() => save(null)}>Save</button>
+    <List inset>
+      <ListButton color="red" onClick={() => (confirmDelete ? onDelete() : (confirmDelete = true))}>
+        {confirmDelete ? "Delete this entry" : "Delete"}
+      </ListButton>
+    </List>
+    <div class="editor-save">
+      <Button fill large round onClick={() => save(null)}>Save</Button>
     </div>
-  {/if}
-</div>
+  </PageContent>
+</Sheet>

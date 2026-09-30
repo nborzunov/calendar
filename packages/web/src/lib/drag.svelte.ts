@@ -1,6 +1,6 @@
-import type { Line } from "./api";
+import type { Entry } from "./api";
 
-type DropHandler = (lineId: string, from: string, to: string) => void;
+type DropHandler = (entryId: string, from: string, to: string) => void;
 
 const DOCK_LEAVE_MS = 220;
 
@@ -15,10 +15,10 @@ class DragState {
     this.#onDrop = handler;
   }
 
-  start(line: Line) {
+  start(entry: Entry) {
     this.#clearLeave();
     this.active = true;
-    this.color = line.color;
+    this.color = entry.color;
     this.hover = null;
     document.documentElement.classList.add("is-dragging");
   }
@@ -44,8 +44,8 @@ class DragState {
     }, DOCK_LEAVE_MS);
   }
 
-  drop(lineId: string, from: string, to: string) {
-    this.#onDrop?.(lineId, from, to);
+  drop(entryId: string, from: string, to: string) {
+    this.#onDrop?.(entryId, from, to);
     this.end();
   }
 
@@ -57,12 +57,12 @@ class DragState {
 
 export const drag = new DragState();
 
-export function packDrag(placement: string, lineId: string) {
-  return `${placement}|${lineId}`;
+export function packDrag(placement: string, entryId: string) {
+  return `${placement}|${entryId}`;
 }
 
-export function unpackDrag(value: string): { from: string; lineId: string } | null {
+export function unpackDrag(value: string): { from: string; entryId: string } | null {
   const splitAt = value.lastIndexOf("|");
   if (splitAt <= 0) return null;
-  return { from: value.slice(0, splitAt), lineId: value.slice(splitAt + 1) };
+  return { from: value.slice(0, splitAt), entryId: value.slice(splitAt + 1) };
 }

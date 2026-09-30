@@ -13,7 +13,7 @@ before(async () => {
 beforeEach(async () => {
   h.clock.set(MONDAY_NOON);
   await h.db.query('delete from occurrence_overrides');
-  await h.db.query('delete from lines');
+  await h.db.query('delete from entries');
 });
 
 after(async () => {
@@ -23,32 +23,32 @@ after(async () => {
 async function day(date: string) {
   const response = await request(h.app, `/api/day?date=${date}`, { cookie: ada });
   assert.equal(response.status, 200);
-  return response.body.lines as { id: string; title: string; color: string; done: boolean; repeat: string }[];
+  return response.body.entries as { id: string; title: string; color: string; done: boolean; repeat: string }[];
 }
 
 async function add(date: string, title: string) {
-  const response = await request(h.app, `/api/days/${date}/lines`, { cookie: ada, body: { title } });
+  const response = await request(h.app, `/api/days/${date}/entries`, { cookie: ada, body: { title } });
   assert.equal(response.status, 201);
-  return response.body.line.id as string;
+  return response.body.entry.id as string;
 }
 
-function named<T extends { title: string }>(lines: T[], title: string): T[] {
-  return lines.filter((line) => line.title === title);
+function named<T extends { title: string }>(entries: T[], title: string): T[] {
+  return entries.filter((entry) => entry.title === title);
 }
 
 test('daily, weekday, and weekly repeats land on the days they belong to', async () => {
   const habit = await add('2026-09-28', 'Habit');
   const work = await add('2026-09-28', 'Work');
   const weekly = await add('2026-09-30', 'Weekly');
-  assert.equal((await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } })).status, 200);
-  assert.equal((await request(h.app, `/api/lines/${work}`, { method: 'PATCH', cookie: ada, body: { repeat: 'weekdays' } })).status, 200);
-  assert.equal((await request(h.app, `/api/lines/${weekly}`, { method: 'PATCH', cookie: ada, body: { repeat: 'weekly' } })).status, 200);
+  assert.equal((await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } })).status, 200);
+  assert.equal((await request(h.app, `/api/entries/${work}`, { method: 'PATCH', cookie: ada, body: { repeat: 'weekdays' } })).status, 200);
+  assert.equal((await request(h.app, `/api/entries/${weekly}`, { method: 'PATCH', cookie: ada, body: { repeat: 'weekly' } })).status, 200);
 
   assert.deepEqual(named(await day('2026-09-27'), 'Habit'), []);
   for (const date of ['2026-09-28', '2026-09-29', '2026-10-03', '2026-10-04', '2026-10-05']) {
-    const lines = named(await day(date), 'Habit');
-    assert.equal(lines.length, 1, date);
-    assert.equal(lines[0]?.repeat, 'daily');
+    const entries = named(await day(date), 'Habit');
+    assert.equal(entries.length, 1, date);
+    assert.equal(entries[0]?.repeat, 'daily');
   }
 
   for (const date of ['2026-09-28', '2026-10-02', '2026-10-05']) {
@@ -66,10 +66,10 @@ test('daily, weekday, and weekly repeats land on the days they belong to', async
 
 test('each day of a repeat has its own done flag', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
   const tuesday = named(await day('2026-09-29'), 'Habit')[0];
   assert.ok(tuesday);
-  const checked = await request(h.app, `/api/lines/${tuesday.id}`, {
+  const checked = await request(h.app, `/api/entries/${tuesday.id}`, {
     method: 'PATCH',
     cookie: ada,
     body: { done: true, on: '2026-09-29' },
@@ -82,15 +82,15 @@ test('each day of a repeat has its own done flag', async () => {
 
 test('a missed repeat stays on that day and the next one still appears', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
   assert.equal(named(await day('2026-09-28'), 'Habit')[0]?.done, false);
   assert.equal(named(await day('2026-09-29'), 'Habit').length, 1);
 });
 
 test('changing this day does not rewrite the other days', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily', color: 'red' } });
-  const missing = await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily', color: 'red' } });
+  const missing = await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { title: 'Special', on: '2026-09-29' },
@@ -98,7 +98,7 @@ test('changing this day does not rewrite the other days', async () => {
   assert.equal(missing.status, 400);
   assert.equal(named(await day('2026-09-29'), 'Habit')[0]?.title, 'Habit');
 
-  const updated = await request(h.app, `/api/lines/${habit}`, {
+  const updated = await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { title: 'Special', color: 'blue', scope: 'day', on: '2026-09-29', done: true },
@@ -120,18 +120,18 @@ test('changing this day does not rewrite the other days', async () => {
 
 test('changing this day and the future keeps the past', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
-  await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { title: 'Special', scope: 'day', on: '2026-09-29' },
   });
-  await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { done: true, on: '2026-10-02' },
   });
-  const changed = await request(h.app, `/api/lines/${habit}`, {
+  const changed = await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { title: 'Renamed', color: 'green', scope: 'future', on: '2026-09-30' },
@@ -147,13 +147,13 @@ test('changing this day and the future keeps the past', async () => {
 
 test('a future edit from the first day replaces later day-only titles', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
-  await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { title: 'Special', scope: 'day', on: '2026-09-29' },
   });
-  await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { title: 'Renamed', scope: 'future', on: '2026-09-28' },
@@ -165,13 +165,13 @@ test('a future edit from the first day replaces later day-only titles', async ()
 
 test('changing the repeat for this day only detaches that day', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily', color: 'yellow' } });
-  await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily', color: 'yellow' } });
+  await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { done: true, on: '2026-09-29' },
   });
-  const detached = await request(h.app, `/api/lines/${habit}`, {
+  const detached = await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { repeat: 'weekly', scope: 'day', on: '2026-09-29' },
@@ -190,8 +190,8 @@ test('changing the repeat for this day only detaches that day', async () => {
 
 test('stopping a repeat keeps this day and ends the later days', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
-  await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { repeat: 'none', scope: 'future', on: '2026-10-01' },
@@ -206,8 +206,8 @@ test('stopping a repeat keeps this day and ends the later days', async () => {
 
 test('a new repeat rule from this day forward leaves the past on the old rule', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
-  await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { repeat: 'weekdays', scope: 'future', on: '2026-09-30' },
@@ -222,13 +222,13 @@ test('a new repeat rule from this day forward leaves the past on the old rule', 
 
 test('moving or deleting one day of a repeat leaves the other days', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily', color: 'green' } });
-  await request(h.app, `/api/lines/${habit}`, {
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily', color: 'green' } });
+  await request(h.app, `/api/entries/${habit}`, {
     method: 'PATCH',
     cookie: ada,
     body: { done: true, on: '2026-09-29' },
   });
-  const moved = await request(h.app, `/api/lines/${habit}/move`, {
+  const moved = await request(h.app, `/api/entries/${habit}/move`, {
     cookie: ada,
     body: { to: 'someday', on: '2026-09-29' },
   });
@@ -242,7 +242,7 @@ test('moving or deleting one day of a repeat leaves the other days', async () =>
   assert.equal(inbox.body.someday[0].done, true);
   assert.equal(inbox.body.someday[0].repeat, 'none');
 
-  const removed = await request(h.app, `/api/lines/${habit}?on=2026-09-30`, { method: 'DELETE', cookie: ada });
+  const removed = await request(h.app, `/api/entries/${habit}?on=2026-09-30`, { method: 'DELETE', cookie: ada });
   assert.equal(removed.status, 200);
   assert.deepEqual(named(await day('2026-09-30'), 'Habit'), []);
   assert.equal(named(await day('2026-10-01'), 'Habit')[0]?.repeat, 'daily');
@@ -251,29 +251,29 @@ test('moving or deleting one day of a repeat leaves the other days', async () =>
 
 test('moving one day to tomorrow keeps the scheduled next occurrence', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
-  await request(h.app, `/api/lines/${habit}/move`, { cookie: ada, body: { to: 'tomorrow', on: '2026-09-28' } });
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}/move`, { cookie: ada, body: { to: 'tomorrow', on: '2026-09-28' } });
   assert.deepEqual(named(await day('2026-09-28'), 'Habit'), []);
   const tuesday = await day('2026-09-29');
   assert.equal(tuesday.length, 2);
   assert.deepEqual(
-    tuesday.map((line) => line.repeat).sort(),
+    tuesday.map((entry) => entry.repeat).sort(),
     ['daily', 'none'],
   );
 });
 
 test('a done one-off starts repeating with only that day checked', async () => {
   const habit = await add('2026-09-28', 'Habit');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { done: true } });
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { done: true } });
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
   assert.equal(named(await day('2026-09-28'), 'Habit')[0]?.done, true);
   assert.equal(named(await day('2026-09-29'), 'Habit')[0]?.done, false);
 });
 
 test('Someday does not repeat', async () => {
-  const created = await request(h.app, '/api/someday/lines', { cookie: ada, body: { title: 'Maybe' } });
-  const id = created.body.line.id as string;
-  const rejected = await request(h.app, `/api/lines/${id}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  const created = await request(h.app, '/api/someday/entries', { cookie: ada, body: { title: 'Maybe' } });
+  const id = created.body.entry.id as string;
+  const rejected = await request(h.app, `/api/entries/${id}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
   assert.equal(rejected.status, 400);
   const inbox = await request(h.app, '/api/week', { cookie: ada });
   assert.equal(inbox.body.someday[0].repeat, 'none');
@@ -285,21 +285,21 @@ test('reordering a day does not reorder the other days of a repeat', async () =>
   await add('2026-09-29', 'Other');
   const habit = await add('2026-09-28', 'Habit');
   const errand = await add('2026-09-28', 'Errand');
-  await request(h.app, `/api/lines/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
+  await request(h.app, `/api/entries/${habit}`, { method: 'PATCH', cookie: ada, body: { repeat: 'daily' } });
   await request(h.app, '/api/days/2026-09-28/order', { cookie: ada, body: { ids: [errand, habit] } });
   assert.deepEqual(
-    (await day('2026-09-28')).map((line) => line.title),
+    (await day('2026-09-28')).map((entry) => entry.title),
     ['Errand', 'Habit'],
   );
   assert.deepEqual(
-    (await day('2026-09-29')).map((line) => line.title),
+    (await day('2026-09-29')).map((entry) => entry.title),
     ['Mid', 'Other', 'Habit'],
   );
 });
 
 test('deleting a one-off removes it', async () => {
   const errand = await add('2026-09-28', 'Errand');
-  const removed = await request(h.app, `/api/lines/${errand}`, { method: 'DELETE', cookie: ada });
+  const removed = await request(h.app, `/api/entries/${errand}`, { method: 'DELETE', cookie: ada });
   assert.equal(removed.status, 200);
   assert.deepEqual(await day('2026-09-28'), []);
 });

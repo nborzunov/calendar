@@ -1,9 +1,9 @@
 <script lang="ts">
   import { TRIGGERS, dndzone, type DndEvent } from "svelte-dnd-action";
-  import type { Line } from "./api";
+  import type { Entry } from "./api";
   import { drag, unpackDrag } from "./drag.svelte";
 
-  type DndItem = { id: string; line?: Line; isDndShadowItem?: boolean };
+  type DndItem = { id: string; entry?: Entry; isDndShadowItem?: boolean };
 
   let {
     id,
@@ -35,7 +35,7 @@
     if (event.detail.info.trigger !== TRIGGERS.DROPPED_INTO_ZONE) return;
     const dragged = unpackDrag(event.detail.info.id);
     if (!dragged || dragged.from === id) return;
-    drag.drop(dragged.lineId, dragged.from, id);
+    drag.drop(dragged.entryId, dragged.from, id);
   }
 </script>
 
@@ -52,7 +52,7 @@
     use:dndzone={{
       items,
       flipDurationMs: 0,
-      type: "line",
+      type: "entry",
       morphDisabled: true,
       useCursorForDetection: true,
       dropTargetStyle: {},

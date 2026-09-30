@@ -25,7 +25,7 @@ function clamp(value: number, min: number, max: number) {
 }
 
 function ignored(target: EventTarget | null) {
-  return target instanceof Element && !!target.closest("input, textarea, select, .handle, .more, .menu-card, .list-menu, .list-menu-dismiss, .sheet-backdrop");
+  return target instanceof Element && !!target.closest("input, textarea, select, .handle, .more, .actions-modal, .sheet-modal, .dialog, .calendar, .navbar, .toolbar");
 }
 
 function glide(el: HTMLElement, left: number, done: () => void) {
