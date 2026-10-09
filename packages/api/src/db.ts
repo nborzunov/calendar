@@ -15,7 +15,10 @@ create table if not exists accounts (
   id text primary key,
   email text not null unique,
   carry text not null,
-  created_at text not null
+  created_at text not null,
+  replica_time integer not null default 0,
+  carry_rev integer not null default 0,
+  carry_through text
 );
 
 create table if not exists sessions (
@@ -42,7 +45,8 @@ create table if not exists lists (
   name text not null,
   rank integer not null,
   archived_at text,
-  inbox boolean not null
+  inbox boolean not null,
+  rev integer not null default 1
 );
 
 create unique index if not exists lists_one_inbox on lists (account_id) where inbox = true;
@@ -62,6 +66,7 @@ create table if not exists entries (
   rank integer not null,
   done_rank integer,
   archived_at text,
+  rev integer not null default 1,
   constraint entries_placement check (
     (list_id is not null and placement_date is null and repeat is null)
     or (list_id is null and someday = false and placement_date is not null)
@@ -78,6 +83,8 @@ create table if not exists occurrence_overrides (
   color text,
   skipped boolean not null,
   rank integer,
+  rev integer not null default 1,
+  deleted_at text,
   primary key (entry_id, on_date)
 );
 
@@ -151,6 +158,13 @@ export async function migrate(db: Db): Promise<void> {
   if (foreignKey.rows.length === 0) {
     await db.query(`alter table entries add constraint entries_list_fk foreign key (list_id) references lists(id)`);
   }
+  await db.query(`alter table accounts add column if not exists replica_time integer not null default 0`);
+  await db.query(`alter table accounts add column if not exists carry_rev integer not null default 0`);
+  await db.query(`alter table accounts add column if not exists carry_through text`);
+  await db.query(`alter table lists add column if not exists rev integer not null default 1`);
+  await db.query(`alter table entries add column if not exists rev integer not null default 1`);
+  await db.query(`alter table occurrence_overrides add column if not exists rev integer not null default 1`);
+  await db.query(`alter table occurrence_overrides add column if not exists deleted_at text`);
 }
 
 export async function openMemoryDb(): Promise<Db> {

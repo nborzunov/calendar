@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { addDays, mondayOf, weekday } from "@calendar/domain";
+  import { addDays, berlinDate, mondayOf, viewDay, viewMonth, viewSettings, viewWeek, weekday, type Command, type Replica } from "@calendar/domain";
+  import { tick } from "svelte";
   import ArrowDownIcon from "phosphor-svelte/lib/ArrowDownIcon";
   import CaretDownIcon from "phosphor-svelte/lib/CaretDownIcon";
   import CaretLeftIcon from "phosphor-svelte/lib/CaretLeftIcon";
@@ -34,6 +35,7 @@
   import { pageSwipe } from "./lib/pageSwipe";
   import { collapseReveal } from "./lib/motion";
   import { api, ApiError, message, type Day, type Entry, type Month, type Week } from "./lib/api";
+  import { bind, cachedAccount, closeAccount, commit, openAccount, snapshot, syncNow } from "./lib/local";
   import { drag } from "./lib/drag.svelte";
 
   const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -65,7 +67,6 @@
   let draftTitle = $state("");
   let adding = $state<Record<string, boolean>>({});
   let expanded = $state<Record<string, boolean>>({});
-  let typing = $state(false);
   let weekScroll = $state<HTMLElement | null>(null);
   let weekPager = $state<HTMLDivElement | null>(null);
   let alignedWeek = "";
@@ -106,6 +107,7 @@
   }
 
   function showSignIn() {
+    void closeAccount();
     email = null;
     session = "out";
     settingsReady = false;
@@ -121,7 +123,7 @@
   }
 
   function note(error: unknown, anchor: string, name?: string) {
-    if (error instanceof ApiError && error.status === 401) {
+    if (error instanceof ApiError && error.status === 401 && !anchor.startsWith("sign-in")) {
       showSignIn();
       return;
     }
@@ -193,62 +195,50 @@
     expanded = seeded;
   }
 
-  async function load() {
-    if (!email) return;
-    loading = true;
-    try {
-      if (editor) return;
-      if (route.screen === "settings") {
-        const settings = await api<{
-          carry: string;
-          archived: { lists: { id: string; name: string }[]; entries: { id: string; title: string; place: string }[] };
-        }>("/api/settings");
-        carry = settings.carry;
-        archivedLists = settings.archived.lists;
-        archivedEntries = settings.archived.entries;
-        settingsReady = true;
-      } else if (route.screen === "day") {
-        const date = route.arg || (await api<Week>("/api/week")).today;
-        if (!route.arg) {
-          location.hash = `#/day/${date}`;
-          return;
-        }
-        day = await api<Day>(`/api/day?date=${date}`);
-        week = await api<Week>(`/api/week?date=${date}`);
-      } else if (route.screen === "month") {
-        const anchor = route.arg ? `${route.arg}-01` : (await api<Week>("/api/week")).today;
-        const key = anchor.slice(0, 7);
-        const [prev, current, next] = await Promise.all([
-          api<Month>(`/api/month?date=${shiftMonth(key, -1)}-01`),
-          api<Month>(`/api/month?date=${anchor}`),
-          api<Month>(`/api/month?date=${shiftMonth(key, 1)}-01`),
-        ]);
-        monthPrev = prev;
-        month = current;
-        monthNext = next;
-      } else {
-        const anchor = route.arg || (await api<Week>("/api/week")).today;
-        const start = mondayOf(anchor);
-        const [prev, current, next] = await Promise.all([
-          api<Week>(`/api/week?date=${addDays(start, -7)}`),
-          api<Week>(`/api/week?date=${start}`),
-          api<Week>(`/api/week?date=${addDays(start, 7)}`),
-        ]);
-        weekPrev = prev;
-        week = current;
-        weekNext = next;
-        seedExpanded(current);
-      }
-      if (notice?.anchor === "load") notice = null;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        showSignIn();
-        return;
-      }
-      notice = { anchor: "load", text: "Can't load the calendar." };
-    } finally {
-      loading = false;
+  function paint(next: Replica) {
+    const now = new Date();
+    if (route.screen === "settings") {
+      const settings = viewSettings(next);
+      carry = settings.carry;
+      archivedLists = settings.archived.lists;
+      archivedEntries = settings.archived.entries;
+      settingsReady = true;
+      return;
     }
+    if (route.screen === "day") {
+      if (!route.arg) return;
+      day = viewDay(next, route.arg, now);
+      week = viewWeek(next, route.arg, now);
+      return;
+    }
+    if (route.screen === "month") {
+      const anchor = route.arg ? `${route.arg}-01` : berlinDate(now);
+      const key = anchor.slice(0, 7);
+      monthPrev = viewMonth(next, `${shiftMonth(key, -1)}-01`, now);
+      month = viewMonth(next, anchor, now);
+      monthNext = viewMonth(next, `${shiftMonth(key, 1)}-01`, now);
+      return;
+    }
+    const anchor = route.arg || berlinDate(now);
+    const start = mondayOf(anchor);
+    const current = viewWeek(next, start, now);
+    weekPrev = viewWeek(next, addDays(start, -7), now);
+    week = current;
+    weekNext = viewWeek(next, addDays(start, 7), now);
+    if (current) seedExpanded(current);
+  }
+
+  function load() {
+    if (!email) return;
+    if (editor) return;
+    if (route.screen === "day" && !route.arg) {
+      location.hash = `#/day/${berlinDate(new Date())}`;
+      return;
+    }
+    const next = snapshot();
+    if (!next) return;
+    paint(next);
+    if (notice?.anchor === "load") notice = null;
   }
 
   $effect.pre(() => {
@@ -305,16 +295,23 @@
   });
 
   async function refresh() {
+    if (loading) return;
+    loading = true;
     notice = null;
-    await load();
+    try {
+      await syncNow();
+      load();
+    } finally {
+      loading = false;
+    }
   }
 
   async function toggle(entry: Entry, placement: string, done: boolean) {
-    const body: Record<string, unknown> = { done };
-    if (entry.repeat !== "none") body.on = placement;
+    const patch: Extract<Command, { type: "patch-entry" }>["patch"] = { done };
+    if (entry.repeat !== "none") patch.on = placement;
     try {
-      await api(`/api/entries/${entry.id}`, { method: "PATCH", body });
-      await refresh();
+      await commit({ type: "patch-entry", id: entry.id, patch });
+      notice = null;
     } catch (error) {
       note(error, `entry:${entry.id}`, entry.title);
     }
@@ -338,14 +335,14 @@
       await load();
       return;
     }
+    const place = onList(placement) ? { listId: placement.slice(5) } : { date: placement };
     try {
-      const path = onList(placement) ? `/api/lists/${placement.slice(5)}/order` : `/api/days/${placement}/order`;
-      await api(path, { body: { ids } });
+      await commit({ type: "reorder-entries", place, ids });
       notice = null;
-      await load();
+      load();
     } catch (error) {
       note(error, `place:${placement}`, placeName(placement));
-      await load();
+      load();
     }
   }
 
@@ -353,23 +350,22 @@
     const body: Record<string, string> = { to: apiDestination(to) };
     if (!onList(from)) body.on = from;
     try {
-      await api(`/api/entries/${entryId}/move`, { body });
+      await commit({ type: "move-entry", id: entryId, to: body.to, on: body.on });
       notice = null;
       if (onList(to)) focusListId = to.slice(5);
       else if (to !== "tomorrow" && to !== "next-week") expanded = { ...expanded, [to]: true };
-      await load();
+      load();
     } catch (error) {
       note(error, `entry:${entryId}`, entryName(entryId));
-      await load();
+      load();
     }
   }
 
   async function createList(name: string) {
     try {
-      const created = await api<{ list: { id: string } }>("/api/lists", { body: { name } });
-      focusListId = created.list.id;
+      const created = await commit({ type: "create-list", id: crypto.randomUUID(), name });
+      if (created.list) focusListId = created.list.id;
       notice = null;
-      await load();
       return true;
     } catch (error) {
       note(error, "create-list", name);
@@ -379,9 +375,8 @@
 
   async function renameList(listId: string, name: string) {
     try {
-      await api(`/api/lists/${listId}`, { method: "PATCH", body: { name } });
+      await commit({ type: "rename-list", id: listId, name });
       notice = null;
-      await load();
       return true;
     } catch (error) {
       note(error, `list:${listId}`, name);
@@ -390,15 +385,14 @@
   }
 
   async function patchEntry(entry: Entry, placement: string, fields: Record<string, unknown>) {
-    const body = { ...fields };
+    const patch: Extract<Command, { type: "patch-entry" }>["patch"] = { ...fields };
     if (!onList(placement)) {
-      body.on = placement;
-      if (entry.repeat !== "none") body.scope = "day";
+      patch.on = placement;
+      if (entry.repeat !== "none") patch.scope = "day";
     }
     try {
-      await api(`/api/entries/${entry.id}`, { method: "PATCH", body });
+      await commit({ type: "patch-entry", id: entry.id, patch });
       notice = null;
-      await load();
       return true;
     } catch (error) {
       note(error, `entry:${entry.id}`, entry.title);
@@ -409,10 +403,9 @@
   function archiveEntry(entry: Entry) {
     void (async () => {
       try {
-        await api(`/api/entries/${entry.id}/archive`, { method: "POST" });
+        await commit({ type: "archive-entry", id: entry.id });
         if (editor?.entry.id === entry.id) editor = null;
         notice = null;
-        await load();
       } catch (error) {
         const anchor = editor?.entry.id === entry.id ? "editor" : `entry:${entry.id}`;
         note(error, anchor, entry.title);
@@ -422,9 +415,8 @@
 
   async function restoreList(listId: string) {
     try {
-      await api(`/api/lists/${listId}/restore`, { method: "POST" });
+      await commit({ type: "restore-list", id: listId });
       notice = null;
-      await load();
     } catch (error) {
       note(error, `restore:${listId}`, listName(listId));
     }
@@ -432,9 +424,8 @@
 
   async function restoreEntry(entryId: string) {
     try {
-      await api(`/api/entries/${entryId}/restore`, { method: "POST" });
+      await commit({ type: "restore-entry", id: entryId });
       notice = null;
-      await load();
     } catch (error) {
       const title = archivedEntries.find((entry) => entry.id === entryId)?.title ?? "Entry";
       note(error, `restore:${entryId}`, title);
@@ -443,9 +434,8 @@
 
   async function archiveList(listId: string) {
     try {
-      await api(`/api/lists/${listId}/archive`, { method: "POST" });
+      await commit({ type: "archive-list", id: listId });
       notice = null;
-      await load();
     } catch (error) {
       note(error, `list:${listId}`, listName(listId));
     }
@@ -453,19 +443,22 @@
 
   async function reorderLists(ids: string[]) {
     try {
-      await api("/api/lists/order", { body: { ids } });
+      await commit({ type: "reorder-lists", ids });
       notice = null;
-      await load();
     } catch (error) {
       note(error, "reorder-lists", "Lists");
     }
   }
 
   async function addEntry(path: string, title: string) {
+    const dayMatch = path.match(/^\/api\/days\/([^/]+)\/entries$/);
+    const listMatch = path.match(/^\/api\/lists\/([^/]+)\/entries$/);
+    const place = dayMatch ? { date: dayMatch[1] } : listMatch ? { listId: listMatch[1] } : null;
+    if (!place) return false;
     try {
-      await api(path, { body: { title } });
+      await commit({ type: "create-entry", id: crypto.randomUUID(), place, title });
       draftTitle = "";
-      await refresh();
+      notice = null;
       return true;
     } catch (error) {
       note(error, addAnchor(path), title);
@@ -475,10 +468,11 @@
 
   async function saveEditor(body: Record<string, unknown>) {
     if (!editor) return;
+    const patch: Extract<Command, { type: "patch-entry" }>["patch"] = { ...body };
     try {
-      await api(`/api/entries/${editor.entry.id}`, { method: "PATCH", body });
+      await commit({ type: "patch-entry", id: editor.entry.id, patch });
       editor = null;
-      await refresh();
+      notice = null;
     } catch (error) {
       if (!editor) return;
       note(error, "editor", editor.entry.title);
@@ -487,13 +481,12 @@
 
   async function moveEditor(to: string) {
     if (!editor) return;
-    const body: Record<string, string> = { to: apiDestination(to) };
-    if (!onList(editor.placement)) body.on = editor.placement;
+    const on = onList(editor.placement) ? undefined : editor.placement;
     if (onList(to)) focusListId = to.slice(5);
     try {
-      await api(`/api/entries/${editor.entry.id}/move`, { body });
+      await commit({ type: "move-entry", id: editor.entry.id, to: apiDestination(to), on });
       editor = null;
-      await refresh();
+      notice = null;
     } catch (error) {
       if (!editor) return;
       note(error, "editor", editor.entry.title);
@@ -503,16 +496,45 @@
   async function requestCode(event?: Event) {
     event?.preventDefault();
     if (pending) return;
+    const resend = codeSent;
     pending = "email";
     try {
       await api("/api/sign-in/request", { body: { email: emailDraft } });
       codeSent = true;
+      codeDraft = "";
       notice = null;
+      await tick();
+      document.querySelector<HTMLInputElement>(".sign-in-code input")?.focus();
     } catch (error) {
-      note(error, "sign-in:email");
+      if (error instanceof ApiError && error.code === "too-soon") {
+        codeSent = true;
+        if (!resend) codeDraft = "";
+        note(error, "sign-in:code");
+        await tick();
+        document.querySelector<HTMLInputElement>(".sign-in-code input")?.focus();
+      } else {
+        note(error, resend ? "sign-in:code" : "sign-in:email");
+      }
     } finally {
       pending = null;
     }
+  }
+
+  async function useDifferentEmail() {
+    if (pending) return;
+    codeSent = false;
+    codeDraft = "";
+    notice = null;
+    await tick();
+    document.querySelector<HTMLInputElement>(".sign-in-email input")?.focus();
+  }
+
+  function onCodeInput(event: Event) {
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLInputElement)) return;
+    const next = target.value.replace(/\D/g, "").slice(0, 6);
+    codeDraft = next;
+    if (next.length === 6) void verifyCode();
   }
 
   async function verifyCode() {
@@ -523,8 +545,10 @@
       email = result.email;
       session = "in";
       codeSent = false;
+      codeDraft = "";
       notice = null;
       location.hash = "#/week";
+      await openAccount(result.email);
     } catch (error) {
       note(error, "sign-in:code");
     } finally {
@@ -534,8 +558,7 @@
 
   async function setCarry(value: string) {
     try {
-      await api("/api/settings", { method: "PATCH", body: { carry: value } });
-      carry = value;
+      await commit({ type: "set-carry", carry: value });
       notice = null;
     } catch (error) {
       note(error, "carry", "Carry");
@@ -616,18 +639,6 @@
     expanded = next;
   }
 
-  function onFocusIn(event: FocusEvent) {
-    const target = event.target;
-    typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
-  }
-
-  function onFocusOut() {
-    queueMicrotask(() => {
-      const active = document.activeElement;
-      typing = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
-    });
-  }
-
   $effect(() => {
     const onHash = () => {
       hash = location.hash;
@@ -638,27 +649,46 @@
     return () => window.removeEventListener("hashchange", onHash);
   });
 
-  api<{ email: string }>("/api/me")
-    .then((me) => {
-      email = me.email;
-      session = "in";
-    })
-    .catch(() => {
-      showSignIn();
-    })
-    .finally(() => {
-      if (!location.hash) location.hash = "#/week";
-      hash = location.hash;
-    });
+  bind({
+    onChange: (next) => {
+      try {
+        paint(next);
+      } catch (error) {
+        notice = { anchor: "load", text: error instanceof Error ? error.message : "Can't load the calendar." };
+      }
+    },
+    onUnauthorized: () => showSignIn(),
+  });
+
+  void cachedAccount().then((cached) => {
+    api<{ email: string }>("/api/me")
+      .then(async (me) => {
+        email = me.email;
+        session = "in";
+        await openAccount(me.email);
+      })
+      .catch(async (error) => {
+        if (error instanceof ApiError && error.offline && cached) {
+          email = cached.email;
+          session = "in";
+          await openAccount(cached.email);
+          return;
+        }
+        showSignIn();
+      })
+      .finally(() => {
+        if (!location.hash) location.hash = "#/week";
+        hash = location.hash;
+      });
+  });
 </script>
 
-<svelte:window onfocusin={onFocusIn} onfocusout={onFocusOut} />
 
 {#snippet pendingScreen(kind: "week" | "day" | "month" | "settings")}
       {#if notice?.anchor === "load"}
         <div class="load-error">
           <p class="status" role="status">{notice.text}</p>
-          <button type="button" class="retry" disabled={loading} onclick={() => load()}>
+          <button type="button" class="retry" disabled={loading} onclick={() => refresh()}>
             {loading ? "Loading" : "Try again"}
           </button>
         </div>
@@ -708,58 +738,85 @@
       </Page>
     {:else if session === "out"}
       <Page noNavbar noToolbar class="sign-in-page">
-        <div class="sign-in-copy">
-          <h1>Week</h1>
-          <p>A code comes to your email. Each email has its own calendar.</p>
-        </div>
-        <List strong inset>
-          <ListInput
-            label="Email"
-            type="email"
-            placeholder="Email"
-            autocomplete="email"
-            value={emailDraft}
-            onInput={(event: Event) => {
-              const target = event.currentTarget;
-              if (target instanceof HTMLInputElement) emailDraft = target.value;
+        {#if !codeSent}
+          <div
+            onkeydown={(event) => {
+              if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+              event.preventDefault();
+              void requestCode();
             }}
-          />
-        </List>
-        <List inset>
-          <ListButton class={pending === "email" ? "is-pending" : undefined} onClick={() => requestCode()}>
-            {pending === "email" ? "Sending code" : "Email me a code"}
-          </ListButton>
-        </List>
-        {#if notice?.anchor === "sign-in:email"}<p class="status" role="status">{notice.text}</p>{/if}
-        {#if codeSent}
-          <List strong inset>
-            <ListInput
-              label="Code"
-              type="text"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              maxlength={6}
-              value={codeDraft}
-              onInput={(event: Event) => {
-                const target = event.currentTarget;
-                if (target instanceof HTMLInputElement) codeDraft = target.value;
-              }}
-            />
-          </List>
-          <List inset>
-            <ListButton class={pending === "code" ? "is-pending" : undefined} onClick={verifyCode}>
-              {pending === "code" ? "Signing in" : "Sign in"}
-            </ListButton>
-          </List>
-          {#if notice?.anchor === "sign-in:code"}<p class="status" role="status">{notice.text}</p>{/if}
+          >
+            <div class="sign-in-copy">
+              <h1>Week</h1>
+              <p>A code comes to your email. Each email has its own calendar.</p>
+            </div>
+            <List strong inset class="sign-in-email">
+              <ListInput
+                label="Email"
+                type="email"
+                placeholder="name@example.com"
+                autocomplete="email"
+                value={emailDraft}
+                onInput={(event: Event) => {
+                  const target = event.currentTarget;
+                  if (target instanceof HTMLInputElement) emailDraft = target.value;
+                }}
+              />
+            </List>
+            <List inset>
+              <ListButton class={pending === "email" ? "is-pending" : undefined} onClick={() => requestCode()}>
+                {pending === "email" ? "Sending code" : "Continue"}
+              </ListButton>
+            </List>
+            {#if notice?.anchor === "sign-in:email"}<p class="status" role="status">{notice.text}</p>{/if}
+          </div>
+        {:else}
+          <div
+            onkeydown={(event) => {
+              if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement)) return;
+              event.preventDefault();
+              void verifyCode();
+            }}
+          >
+            <div class="sign-in-copy">
+              <h1>Check your email</h1>
+              <p>Enter the code sent to {emailDraft}.</p>
+            </div>
+            <List strong inset class="sign-in-code">
+              <ListInput
+                label="Code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength={6}
+                autofocus
+                value={codeDraft}
+                onInput={onCodeInput}
+              />
+            </List>
+            <List inset>
+              <ListButton class={pending === "code" ? "is-pending" : undefined} onClick={verifyCode}>
+                {pending === "code" ? "Signing in" : "Sign in"}
+              </ListButton>
+            </List>
+            <div class="sign-in-actions">
+              <button type="button" class="sign-in-quiet" disabled={pending !== null} onclick={() => requestCode()}>
+                {pending === "email" ? "Sending code" : "Resend code"}
+              </button>
+              <button type="button" class="sign-in-quiet" disabled={pending !== null} onclick={() => useDifferentEmail()}>
+                Use a different email
+              </button>
+            </div>
+            {#if notice?.anchor === "sign-in:code"}<p class="status" role="status">{notice.text}</p>{/if}
+          </div>
         {/if}
       </Page>
     {:else}
       <Page
         pageContent={false}
-        class={`${drag.active ? "is-dragging" : ""} ${typing ? "is-typing" : ""}`.trim()}
+        class={drag.active ? "is-dragging" : ""}
         noNavbar={route.screen === "month" || !!editor || (route.screen === "week" && !week)}
-        noToolbar={typing || !!editor || drag.active}
+        noToolbar={!!editor || drag.active}
       >
         {#if !editor && route.screen === "week" && week}
           <div class="navbar week-nav" use:pageSwipe={{ enabled: !drag.active, mode: "center", target: weekPager }}>
@@ -812,7 +869,7 @@
         {:else if !editor && route.screen === "settings"}
           <Navbar title="Settings" />
         {/if}
-        {#if session === "in" && !typing && !editor && !drag.active}
+        {#if session === "in" && !editor && !drag.active}
           <Toolbar bottom tabbar>
             <Link tabLink tabLinkActive={route.screen === "week" || route.screen === "day"} href="#/week" preventRouter onClick={(event) => { event.preventDefault(); go("#/week"); }}>Week</Link>
             <Link tabLink tabLinkActive={route.screen === "month"} href="#/month" preventRouter onClick={(event) => { event.preventDefault(); go("#/month"); }}>Month</Link>
@@ -823,7 +880,7 @@
           {#if notice?.anchor === "load" && screenReady}
             <div class="load-error">
               <p class="status" role="status">{notice.text}</p>
-              <button type="button" class="retry" disabled={loading} onclick={() => load()}>
+              <button type="button" class="retry" disabled={loading} onclick={() => refresh()}>
                 {loading ? "Loading" : "Try again"}
               </button>
             </div>
@@ -918,7 +975,15 @@
                 class:is-hot={drag.hover === column.date}
               >
                 <div class="day-head">
-                  <a class="day-num" href={`#/day/${column.date}`} aria-label={`${dayName(column.date)} ${Number(column.date.slice(8))}`}>
+                  <a
+                    class="day-num prevent-router"
+                    href={`#/day/${column.date}`}
+                    aria-label={`${dayName(column.date)} ${Number(column.date.slice(8))}`}
+                    onclick={(event) => {
+                      event.preventDefault();
+                      go(`#/day/${column.date}`);
+                    }}
+                  >
                     <strong>{Number(column.date.slice(8))}</strong>
                   </a>
                   <button
