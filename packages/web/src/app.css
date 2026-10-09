@@ -71,6 +71,30 @@ html, body, #app {
   margin: 0;
   color: var(--muted);
   line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.sign-in-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.sign-in-quiet {
+  font: inherit;
+  font-size: 15px;
+  color: var(--f7-theme-color, #007aff);
+  background: none;
+  border: 0;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.sign-in-quiet:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .week-nav .navbar-inner {
@@ -240,13 +264,6 @@ html, body, #app {
   transition:
     grid-template-rows 180ms cubic-bezier(0.32, 0.72, 0, 1),
     opacity 180ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-@starting-style {
-  .reveal:not(.is-instant) {
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
 }
 
 .reveal.is-closing {
@@ -516,13 +533,6 @@ html, body, #app {
     scroll-behavior: auto;
   }
 
-  @starting-style {
-    .reveal:not(.is-instant) {
-      grid-template-rows: 1fr;
-      opacity: 1;
-    }
-  }
-
   .sheet-modal,
   .actions-modal,
   .dialog,
@@ -544,10 +554,14 @@ html, body, #app {
   touch-action: pan-y;
 }
 
-.swipe-surface { cursor: grab; touch-action: pan-y; }
-.swipe-surface :is(button, a, input, label) { cursor: pointer; }
+.swipe-surface { touch-action: pan-y; }
 .swipe-surface.is-swiping,
 .swipe-surface.is-swiping :is(button, a, input, label) { cursor: grabbing; }
+
+.page:has(> .toolbar) > .page-content.planner {
+  height: calc(100% - var(--f7-toolbar-height));
+  padding-bottom: 16px;
+}
 
 .h-pager.is-swiping {
   scroll-snap-type: none;
@@ -570,7 +584,7 @@ html, body, #app {
 }
 
 .list-rail {
-  margin-top: 12px;
+  margin-top: 28px;
 }
 
 .list-card .h-pager {

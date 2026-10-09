@@ -9,7 +9,7 @@ import {
   createEntry,
   createTaskList,
   deleteEntry,
-  inboxListId,
+  somedayListId,
   moveEntry,
   patchEntry,
   readDay,
@@ -22,6 +22,7 @@ import {
   restoreEntry,
   restoreTaskList,
   runCarry,
+  syncReplica,
   updateSettings,
 } from './planner.ts';
 
@@ -159,7 +160,7 @@ export async function createApp(options: {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const listId = await inboxListId(options.db, account.id);
+    const listId = await somedayListId(options.db, account.id);
     const result = await createEntry(options.db, account.id, { listId }, body?.title);
     return entryResult(c, result, 201);
   });
@@ -240,6 +241,15 @@ export async function createApp(options: {
     return entryResult(c, result, 200);
   });
 
+  app.post('/api/sync', async (c) => {
+    const account = await currentAccount(c, options);
+    if (!account) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const result = await syncReplica(options.db, account.id, body?.replica, options.clock.now());
+    if ('error' in result) return c.json({ error: result.error }, 400);
+    return c.json({ replica: result.replica });
+  });
+
   app.post('/api/carry', async (c) => {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
@@ -251,7 +261,7 @@ export async function createApp(options: {
     const account = await currentAccount(c, options);
     if (!account) return c.json({ error: 'unauthorized' }, 401);
     const body = await readBody(c);
-    const listId = await inboxListId(options.db, account.id);
+    const listId = await somedayListId(options.db, account.id);
     const result = await reorderEntries(options.db, account.id, { listId }, body?.ids);
     return entryResult(c, result, 200);
   });

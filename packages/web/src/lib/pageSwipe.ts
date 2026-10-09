@@ -75,10 +75,17 @@ export const pageSwipe: Action<HTMLElement, PageSwipeParams> = (node, params) =>
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
+    window.removeEventListener("blur", onBlur);
+  }
+
+  function onBlur() {
+    if (pointerId === null) return;
+    up(new PointerEvent("pointercancel", { pointerId }));
   }
 
   function down(event: PointerEvent) {
-    if (current.enabled === false || event.button !== 0 || pointerId !== null) return;
+    if (current.enabled === false || event.button !== 0) return;
+    if (pointerId !== null) up(new PointerEvent("pointercancel", { pointerId }));
     if (ignored(event.target)) return;
     const next = scrollerOf();
     if (!next || next.clientWidth === 0) return;
@@ -94,6 +101,7 @@ export const pageSwipe: Action<HTMLElement, PageSwipeParams> = (node, params) =>
     window.addEventListener("pointermove", move, { passive: false });
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
+    window.addEventListener("blur", onBlur);
   }
 
   function move(event: PointerEvent) {

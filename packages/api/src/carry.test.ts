@@ -14,7 +14,7 @@ beforeEach(async () => {
   h.clock.set(MONDAY_NOON);
   await h.db.query('delete from occurrence_overrides');
   await h.db.query('delete from entries');
-  await h.db.query(`update accounts set carry = 'leave'`);
+  await h.db.query(`update accounts set carry = 'leave', carry_through = null`);
 });
 
 after(async () => {
