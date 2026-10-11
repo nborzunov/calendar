@@ -967,6 +967,7 @@
             {#each view.days as column (column.date)}
               {@const isOpen = !!expanded[column.date]}
               {@const isEmpty = column.entries.length === 0 && !adding[column.date]}
+              {@const dropOnColumn = !isOpen || column.entries.every((entry) => entry.done)}
               <section
                 class="day-col"
                 class:is-today={column.date === view.today}
@@ -1026,7 +1027,8 @@
                       {/if}
                     </div>
                   </div>
-                {:else}
+                {/if}
+                {#if dropOnColumn}
                   <DayDrop date={column.date} />
                 {/if}
               </section>
