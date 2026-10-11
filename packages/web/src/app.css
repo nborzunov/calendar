@@ -387,11 +387,6 @@ html, body, #app {
   gap: 5px;
 }
 
-.day-col.is-empty .zone {
-  position: absolute;
-  inset: 0;
-}
-
 .day-col .add-entry { margin-top: 8px; }
 
 .entry {
