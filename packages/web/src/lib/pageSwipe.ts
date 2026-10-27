@@ -28,7 +28,9 @@ function ignored(target: EventTarget | null) {
   if (!(target instanceof Element)) return false;
   // The week bar is a navbar so it matches Day and Settings, and it still swipes between weeks.
   if (target.closest(".week-nav")) return !!target.closest("input, textarea, select");
-  return !!target.closest("input, textarea, select, .handle, .more, .actions-modal, .sheet-modal, .dialog, .calendar, .navbar, .toolbar");
+  return !!target.closest(
+    "input, textarea, select, .handle, .more, .add-toggle, .list-pip, .list-plus, .actions-modal, .sheet-modal, .dialog, .calendar, .navbar, .toolbar",
+  );
 }
 
 function glide(el: HTMLElement, left: number, done: () => void) {

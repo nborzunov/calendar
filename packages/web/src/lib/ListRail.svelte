@@ -77,7 +77,6 @@
 
   function measurePager() {
     if (!rail || rail.clientWidth === 0 || rail.children.length === 0) return;
-    if (rail.scrollTop !== 0) rail.scrollTop = 0;
     const width = rail.clientWidth;
     const index = rail.scrollLeft / width;
     const left = Math.max(0, Math.min(rail.children.length - 1, Math.floor(index)));
@@ -102,19 +101,30 @@
     measurePager();
   }
 
-  function scrollToPage(index: number, smooth: boolean) {
+  function revealCreateField() {
+    const field = nameField;
+    const scroller = rail?.closest(".page-content");
+    if (!field || !(scroller instanceof HTMLElement)) return;
+    if (document.activeElement !== field) field.focus({ preventScroll: true });
+    const fieldBox = field.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    const bottom = view.bottom - 16;
+    if (fieldBox.bottom > bottom) scroller.scrollTop += fieldBox.bottom - bottom;
+    else if (fieldBox.top < view.top + 8) scroller.scrollTop += fieldBox.top - (view.top + 8);
+  }
+
+  function scrollToPage(index: number, _smooth: boolean) {
     if (!rail || rail.clientWidth === 0) return;
     const left = index * rail.clientWidth;
-    const reduce = prefersReducedMotion();
-    if (!smooth || reduce) rail.scrollLeft = left;
-    else rail.scrollTo({ left, behavior: "smooth" });
     page = index;
-    if (index === formIndex) void tick().then(() => nameField?.focus({ preventScroll: true }));
+    // A smooth scroll is cancelled when this card's height changes underneath it,
+    // so the new-list page never arrives and its field cannot take focus.
+    rail.scrollLeft = left;
+    if (index === formIndex) void tick().then(() => revealCreateField());
   }
 
   function settlePage() {
     syncPage();
-    if (page === formIndex) void tick().then(() => nameField?.focus({ preventScroll: true }));
   }
 
   $effect(() => {

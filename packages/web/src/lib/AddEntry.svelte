@@ -16,7 +16,19 @@
   let field = $state<HTMLInputElement>();
 
   $effect(() => {
-    void tick().then(() => field?.focus({ preventScroll: true }));
+    const input = field;
+    if (!input) return;
+    const pager = input.closest(".h-pager");
+    const left = pager instanceof HTMLElement ? pager.scrollLeft : 0;
+    void tick().then(() => {
+      input.focus({ preventScroll: true });
+      const pin = () => {
+        if (!(pager instanceof HTMLElement) || Math.abs(pager.scrollLeft - left) <= 1) return;
+        pager.scrollLeft = left;
+      };
+      pin();
+      requestAnimationFrame(pin);
+    });
   });
 
   async function submit(event: SubmitEvent) {

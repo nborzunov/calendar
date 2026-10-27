@@ -190,7 +190,7 @@
   function seedExpanded(next: Week) {
     const seeded: Record<string, boolean> = {};
     for (const column of next.days) {
-      seeded[column.date] = expanded[column.date] ?? column.date === next.today;
+      seeded[column.date] = expanded[column.date] ?? (column.date === next.today && column.entries.length > 0);
     }
     expanded = seeded;
   }
@@ -625,6 +625,12 @@
     expanded = { ...expanded, [date]: !expanded[date] };
   }
 
+  function toggleEmptyDay(date: string) {
+    const show = !(expanded[date] && adding[date]);
+    expanded = { ...expanded, [date]: show };
+    adding = { ...adding, [date]: show };
+  }
+
   function expandAll() {
     if (!week) return;
     const next: Record<string, boolean> = {};
@@ -992,7 +998,7 @@
                     class="day-toggle"
                     aria-expanded={isOpen}
                     aria-label={`${isOpen ? "Collapse" : "Expand"} ${dayName(column.date)}`}
-                    onclick={() => toggleDay(column.date)}
+                    onclick={() => (column.entries.length === 0 ? toggleEmptyDay(column.date) : toggleDay(column.date))}
                   >
                     <span>{dayName(column.date)}</span>
                     {#if !isOpen}
@@ -1005,8 +1011,10 @@
                     aria-expanded={adding[column.date] ? "true" : "false"}
                     aria-label={`Add an entry on ${dayName(column.date)} ${Number(column.date.slice(8))}`}
                     onclick={() => {
-                      if (!isOpen) expanded = { ...expanded, [column.date]: true };
-                      adding = { ...adding, [column.date]: !adding[column.date] };
+                      const next = !adding[column.date];
+                      if (next) expanded = { ...expanded, [column.date]: true };
+                      else if (column.entries.length === 0) expanded = { ...expanded, [column.date]: false };
+                      adding = { ...adding, [column.date]: next };
                     }}
                   ><PlusIcon size={22} aria-hidden="true" /></button>
                 </div>

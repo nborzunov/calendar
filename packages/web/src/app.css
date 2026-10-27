@@ -260,7 +260,7 @@ html, body, #app {
   opacity: 1;
 }
 
-.reveal:not(.is-instant) {
+.reveal.is-animating {
   transition:
     grid-template-rows 180ms cubic-bezier(0.32, 0.72, 0, 1),
     opacity 180ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -275,6 +275,9 @@ html, body, #app {
 .reveal-clip {
   min-height: 0;
   overflow: hidden;
+  /* clip is not a scrollport, so focusing the entry field does not drag the week pager */
+  overflow: clip;
+  overflow-anchor: none;
 }
 
 .reveal-clip :focus-visible {
@@ -507,7 +510,7 @@ html, body, #app {
   .day-col,
   .dock-slot,
   .reveal,
-  .reveal:not(.is-instant),
+  .reveal.is-animating,
   .week-nav .link,
   .navbar .link,
   .planner .add-toggle,
@@ -543,10 +546,18 @@ html, body, #app {
 .h-pager {
   display: flex;
   overflow-x: auto;
+  overflow-y: hidden;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
+  overflow-anchor: none;
   touch-action: pan-y;
+}
+
+.h-pager:focus-within {
+  /* A focused control inside a mandatory snap scroller makes Chrome
+     scroll-into-view forever. Drop snap until focus leaves. */
+  scroll-snap-type: none;
 }
 
 .swipe-surface { touch-action: pan-y; }
@@ -575,7 +586,6 @@ html, body, #app {
   width: 100%;
   min-width: 0;
   scroll-snap-align: start;
-  scroll-snap-stop: always;
 }
 
 .list-rail {
@@ -584,10 +594,9 @@ html, body, #app {
 
 .list-card .h-pager {
   align-items: flex-start;
-  overflow-y: hidden;
 }
 
-.list-card .h-pager.is-measured:not(.is-linking):not(.is-swiping):not(.is-held) {
+.list-card .h-pager.is-measured:not(.is-linking):not(.is-swiping):not(.is-held):not(:focus-within) {
   transition: height 180ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
@@ -619,10 +628,12 @@ html, body, #app {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--muted);
+  background: #c7c7cc;
 }
 
 .list-pip[aria-current="true"]::before {
+  width: 9px;
+  height: 9px;
   background: var(--ink);
 }
 

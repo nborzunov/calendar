@@ -184,6 +184,7 @@
     morphDisabled: true,
     useCursorForDetection: true,
     dropTargetStyle: {},
+    zoneTabIndex: items.length === 0 ? -1 : 0,
   }}
   onconsider={consider}
   onfinalize={finalize}

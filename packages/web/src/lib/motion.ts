@@ -11,9 +11,15 @@ export function flipMs(ms = 200) {
   return prefersReducedMotion() ? 0 : ms;
 }
 
-/** Wait out the CSS grid-row collapse. The intro uses @starting-style. */
+/** Wait out the CSS grid-row collapse. */
 export function collapseReveal(node: Element): TransitionConfig {
   const reduced = prefersReducedMotion() || node.classList.contains("is-instant");
+  // The row transition stays off while the day is open. Leaving it on makes
+  // Chrome reflow the week on every keystroke in the new-entry field.
+  if (!reduced) {
+    node.classList.add("is-animating");
+    window.setTimeout(() => node.classList.remove("is-animating"), REVEAL_MS);
+  }
   return {
     duration: reduced ? 0 : REVEAL_MS,
     tick: (t) => {

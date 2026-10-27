@@ -52,6 +52,8 @@
 
   function finish() {
     if (!scroller || settle || locked || holdOf(scroller).held) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && scroller.contains(active) && active.matches("input, textarea, select")) return;
     const width = scroller.clientWidth;
     if (width === 0) return;
     const index = Math.round(scroller.scrollLeft / width);
