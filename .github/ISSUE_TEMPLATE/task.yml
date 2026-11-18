@@ -1,0 +1,31 @@
+name: Task
+description: A concrete outcome with acceptance criteria
+title: ""
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What observable result should this issue deliver, and why?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Use checkboxes for observable completion criteria.
+      placeholder: "- [ ] The expected behavior can be demonstrated."
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification
+      description: How will the outcome be checked? Record results before closing.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and dependencies
+      description: Link the milestone, parent spec, relevant files, decisions, and blockers.
