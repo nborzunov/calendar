@@ -6,21 +6,21 @@ A planner for entries kept on a day or on a list.
 
 ## Current working state
 
-Management documentation is on local branch `chore/project-management-setup`, unpublished. The application snapshot below describes the checkout before the management commit.
+Owner-confirmed portfolio state: **Paused** (2026-11-18). Management documentation is published in an open draft PR; application main remains unchanged. [Project board](https://github.com/users/nborzunov/projects/8) has Backlog, Ready, In progress, Blocked, Done and a Phase field. Application phase remains unconfirmed. The application snapshot below describes the checkout before the management commit.
 
 Before this setup, the checkout was on `main` at `76b1670`. The latest commit addresses the plus-button freeze and entry-field responsiveness. This is commit history, not a runtime verification. The pre-existing untracked `.DS_Store` is preserved. No application tests or builds were run for this documentation-only setup.
 
 ## Current phase and iteration
 
-Current development phase: unconfirmed. Current management setup iteration: [Make project switching reliable](https://github.com/nborzunov/calendar/milestone/1); [iteration review](https://github.com/nborzunov/calendar/issues/9). Application iteration remains unconfirmed. GitHub CLI verified repository access on 2026-11-18; Projects inspection/configuration requires the missing project token scope. Existing application milestones and issues are preserved.
+Current development phase: unconfirmed. Current management setup iteration: [Make project switching reliable](https://github.com/nborzunov/calendar/milestone/1); [iteration review](https://github.com/nborzunov/calendar/issues/9). Application iteration remains unconfirmed. GitHub CLI verified repository access on 2026-11-18; Projects access is verified; open issues were imported and the handoff-review issue is Ready. Auto-add and closed-to-Done workflow configuration remains pending browser access. Existing application milestones and issues are preserved.
 
 ## Where to resume
 
-Next issue: [Review the project handoff and choose the next development outcome](https://github.com/nborzunov/calendar/issues/8). Review the documentation PR and current working tree, then reconcile existing issues and roadmap before selecting application work. This issue can be reviewed now; board Ready status cannot yet be set because Projects scope is missing.
+Next issue: [Review the project handoff and choose the next development outcome](https://github.com/nborzunov/calendar/issues/8). Review the documentation PR and current working tree, then reconcile existing issues and roadmap before selecting application work. This issue is Ready on the linked project board. For Paused projects, this is the resume action when the owner restarts work.
 
 Relevant files: `packages/web/`, `packages/api/src/server.ts`, `packages/api/src/db.ts`, `packages/domain/`.
 
-Unresolved questions: Which existing board/milestone is current, which issue should be Ready, and what is the owner-confirmed Active / Paused / Maintenance / Archived state?
+Unresolved questions: Which application development phase and outcome iteration should follow the handoff review? Board auto-add and closed-to-Done automation still need enabling and verification.
 
 ## Important decisions
 
@@ -36,7 +36,7 @@ Install dependencies with `npm ci`. Run `npm run dev:api` and `npm run dev:web` 
 
 ## Last reviewed
 
-2026-11-18 — GitHub CLI authenticates as nborzunov and reads this private repository. Open issues, labels, all milestones, default branch (main), and discussion setting (disabled) inspected. Management setup milestone and review created; application phase/state remain unconfirmed. Projects API returns INSUFFICIENT_SCOPES. No application tests/builds or live behavior checks run in this continuation. Railway evidence above is from the earlier review.
+2026-11-18 — GitHub CLI authenticates as nborzunov and reads this private repository. Open issues, labels, all milestones, default branch (main), and discussion setting (disabled) inspected. Management setup milestone and review created; application development phase remains unconfirmed. Projects access works, all open issues are imported, and the next handoff-review issue is Ready. Portfolio state is owner-confirmed above. Built-in auto-add and closed-to-Done are not yet enabled or verified. No application tests/builds or live behavior checks run in this continuation. Railway evidence above is from the earlier review.
 
 A planner for what you mean to do, kept on a day or on a list.
 
