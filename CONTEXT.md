@@ -12,11 +12,11 @@ Before this setup, the checkout was on `main` at `76b1670`. The latest commit ad
 
 ## Current phase and iteration
 
-Current development phase: unknown; not assigned from commit history. Current iteration: unknown; GitHub milestones could not be read. [Repository](https://github.com/nborzunov/calendar), [issues](https://github.com/nborzunov/calendar/issues), [milestones](https://github.com/nborzunov/calendar/milestones). Project board URL and exact milestone URL remain unavailable until authenticated inspection. Do not create replacements before checking existing resources.
+Current development phase: unconfirmed. Current management setup iteration: [Make project switching reliable](https://github.com/nborzunov/calendar/milestone/1); [iteration review](https://github.com/nborzunov/calendar/issues/9). Application iteration remains unconfirmed. GitHub CLI verified repository access on 2026-11-18; Projects inspection/configuration requires the missing project token scope. Existing application milestones and issues are preserved.
 
 ## Where to resume
 
-Next issue: unresolved because authenticated GitHub access is blocked. After GitHub access is restored, inspect the open issues and existing board; select the next outcome rather than creating a duplicate of the recent responsiveness fixes.
+Next issue: [Review the project handoff and choose the next development outcome](https://github.com/nborzunov/calendar/issues/8). Review the documentation PR and current working tree, then reconcile existing issues and roadmap before selecting application work. This issue can be reviewed now; board Ready status cannot yet be set because Projects scope is missing.
 
 Relevant files: `packages/web/`, `packages/api/src/server.ts`, `packages/api/src/db.ts`, `packages/domain/`.
 
@@ -36,7 +36,7 @@ Install dependencies with `npm ci`. Run `npm run dev:api` and `npm run dev:web` 
 
 ## Last reviewed
 
-2026-11-18 — local files and Git state inspected; Railway source/domain configuration inspected. GitHub API connectivity failed; CLI authentication and Projects permissions remain unverified. The in-app GitHub browser is signed out.
+2026-11-18 — GitHub CLI authenticates as nborzunov and reads this private repository. Open issues, labels, all milestones, default branch (main), and discussion setting (disabled) inspected. Management setup milestone and review created; application phase/state remain unconfirmed. Projects API returns INSUFFICIENT_SCOPES. No application tests/builds or live behavior checks run in this continuation. Railway evidence above is from the earlier review.
 
 A planner for what you mean to do, kept on a day or on a list.
 
