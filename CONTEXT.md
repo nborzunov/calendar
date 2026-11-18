@@ -12,7 +12,7 @@ Before this setup, the checkout was on `main` at `76b1670`. The latest commit ad
 
 ## Current phase and iteration
 
-Current development phase: unconfirmed. Current management setup iteration: [Make project switching reliable](https://github.com/nborzunov/calendar/milestone/1); [iteration review](https://github.com/nborzunov/calendar/issues/9). Application iteration remains unconfirmed. GitHub CLI verified repository access on 2026-11-18; Projects access is verified; open issues were imported and the handoff-review issue is Ready. Auto-add and closed-to-Done workflow configuration remains pending browser access. Existing application milestones and issues are preserved.
+Current development phase: unconfirmed. Current management setup iteration: [Make project switching reliable](https://github.com/nborzunov/calendar/milestone/1); [iteration review](https://github.com/nborzunov/calendar/issues/9). Application iteration remains unconfirmed. GitHub CLI verified repository access on 2026-11-18; Projects access is verified; open issues were imported and the handoff-review issue is Ready. Auto-add (is:issue is:open), initial Backlog, and closed-to-Done workflows are enabled and behavior-verified on 2026-11-18; see [automation verification](https://github.com/nborzunov/calendar/issues/11). Existing application milestones and issues are preserved.
 
 ## Where to resume
 
@@ -20,7 +20,7 @@ Next issue: [Review the project handoff and choose the next development outcome]
 
 Relevant files: `packages/web/`, `packages/api/src/server.ts`, `packages/api/src/db.ts`, `packages/domain/`.
 
-Unresolved questions: Which application development phase and outcome iteration should follow the handoff review? Board auto-add and closed-to-Done automation still need enabling and verification.
+Unresolved questions: Which application development phase and outcome iteration should follow the handoff review? Board automation is verified; evidence: [automation verification](https://github.com/nborzunov/calendar/issues/11).
 
 ## Important decisions
 
@@ -36,7 +36,7 @@ Install dependencies with `npm ci`. Run `npm run dev:api` and `npm run dev:web` 
 
 ## Last reviewed
 
-2026-11-18 — GitHub CLI authenticates as nborzunov and reads this private repository. Open issues, labels, all milestones, default branch (main), and discussion setting (disabled) inspected. Management setup milestone and review created; application development phase remains unconfirmed. Projects access works, all open issues are imported, and the next handoff-review issue is Ready. Portfolio state is owner-confirmed above. Built-in auto-add and closed-to-Done are not yet enabled or verified. No application tests/builds or live behavior checks run in this continuation. Railway evidence above is from the earlier review.
+2026-11-18 — GitHub CLI authenticates as nborzunov and reads this private repository. Open issues, labels, all milestones, default branch (main), and discussion setting (disabled) inspected. Management setup milestone and review created; application development phase remains unconfirmed. Projects access works, all open issues are imported, and the next handoff-review issue is Ready. Portfolio state is owner-confirmed above. Built-in auto-add, initial Backlog, and closed-to-Done are enabled and verified; evidence: [automation verification](https://github.com/nborzunov/calendar/issues/11). No application tests/builds or live behavior checks run in this continuation. Railway evidence above is from the earlier review.
 
 A planner for what you mean to do, kept on a day or on a list.
 
