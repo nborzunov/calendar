@@ -1,0 +1,32 @@
+name: Iteration review
+description: Goal, completion criteria, results, and carryover for an outcome-based milestone
+body:
+  - type: input
+    id: milestone
+    attributes:
+      label: Milestone URL
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Completion criteria
+      description: Link milestone issues and describe the demonstrable outcome.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results and evidence
+      description: Complete during review; distinguish passed checks, untested behavior, and unmet criteria.
+  - type: textarea
+    id: carryover
+    attributes:
+      label: Carryover and decisions
+      description: Complete during review with existing issue links, reasons, and next milestone.
